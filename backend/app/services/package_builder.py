@@ -50,7 +50,9 @@ def _build_question_and_answer_payloads(
     paper: Paper,
     exam: Exam,
     centre: Centre,
-    items: list[tuple[PaperQuestion, Question, Topic]],
+    items: list[tuple[Any, Question, Topic]],
+    *,
+    question_set_hash_override: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     Construct strictly separated payloads:
@@ -85,6 +87,7 @@ def _build_question_and_answer_payloads(
             }
         )
 
+    qset_hash = question_set_hash_override or paper.question_set_hash
     questions_payload = {
         "payload_type": "questions",
         "exam_id": exam.id,
@@ -96,7 +99,7 @@ def _build_question_and_answer_payloads(
         "paper_code": paper.paper_code,
         "total_questions": paper.total_questions,
         "total_marks": paper.total_marks,
-        "question_set_hash": paper.question_set_hash,
+        "question_set_hash": qset_hash,
         "questions": question_items,
     }
 
@@ -107,7 +110,7 @@ def _build_question_and_answer_payloads(
         "paper_id": paper.id,
         "paper_code": paper.paper_code,
         "total_marks": paper.total_marks,
-        "question_set_hash": paper.question_set_hash,
+        "question_set_hash": qset_hash,
         "answers": answer_items,
     }
     return questions_payload, answer_key_payload
@@ -118,10 +121,11 @@ def _encrypt_and_store_single_paper(
     paper: Paper,
     exam: Exam,
     centre: Centre,
-    items: list[tuple[PaperQuestion, Question, Topic]],
+    items: list[tuple[Any, Question, Topic]],
     package_version: int,
     key_provider: KeyProvider,
     storage: PackageStorage,
+    question_set_hash_override: str | None = None,
 ) -> dict[str, Any]:
     if not paper.is_valid:
         raise PackageBuildError(f"Paper {paper.paper_code} is marked invalid and cannot be packaged.")
@@ -130,8 +134,13 @@ def _encrypt_and_store_single_paper(
             f"Paper {paper.paper_code} expected {paper.total_questions} questions, found {len(items)}."
         )
 
+    qset_hash = question_set_hash_override or paper.question_set_hash
     questions_payload, answer_key_payload = _build_question_and_answer_payloads(
-        paper, exam, centre, items
+        paper,
+        exam,
+        centre,
+        items,
+        question_set_hash_override=qset_hash,
     )
 
     centre_cred_hash = compute_centre_credential_hash(centre)
@@ -175,7 +184,7 @@ def _encrypt_and_store_single_paper(
         paper_code=paper.paper_code,
         package_code=package_code,
         package_version=package_version,
-        question_set_hash=paper.question_set_hash,
+        question_set_hash=qset_hash,
         encrypted_questions_hash=enc_q_hash,
         encrypted_answer_key_hash=enc_ak_hash,
         questions_nonce_b64=enc_q.nonce_b64,
@@ -212,7 +221,7 @@ def _encrypt_and_store_single_paper(
         "kdf_algorithm": KDF_ALGORITHM,
         "signature_algorithm": SIGNATURE_ALGORITHM,
         "signing_key_id": signing_key_id,
-        "question_set_hash": paper.question_set_hash,
+        "question_set_hash": qset_hash,
         "encrypted_questions_hash": enc_q_hash,
         "encrypted_answer_key_hash": enc_ak_hash,
         "package_hash": package_hash,

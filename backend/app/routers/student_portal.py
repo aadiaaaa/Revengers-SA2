@@ -467,6 +467,7 @@ def start_student_exam(
             expires_at=expires_at,
             submission_status="in_progress",
             paper_id=paper.id,
+            paper_version_number=paper.current_version or 1,
         )
         .returning(ExaminationAssignment.id)
     )

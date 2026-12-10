@@ -439,7 +439,8 @@ def create_release_request(
     if release_scope == "single_centre" and target_centre_id is not None:
         paper_stmt = paper_stmt.where(Paper.centre_id == target_centre_id)
     for p in db.scalars(paper_stmt).all():
-        p.release_request_id = req.id
+        if p.release_request_id is None or release_scope != "single_centre":
+            p.release_request_id = req.id
         if p.lifecycle_status in ("GENERATED", "MERKLE_REGISTERED"):
             p.lifecycle_status = "AWAITING_AUTHORIZATION"
 
@@ -637,6 +638,9 @@ def submit_trustee_approval(
         release_request_id=req.id,
         details={"trustee_code": trustee.code, "key_id": trustee.key_id, "payload_hash": approval.payload_hash},
     )
+    from app.services.regeneration_service import sync_regeneration_approval_state
+
+    sync_regeneration_approval_state(db, release_request_id=req.id)
     db.commit()
     db.refresh(approval)
     return approval
@@ -1017,6 +1021,9 @@ def authorize_release_request(
     from app.services.paper_pipeline import sync_papers_on_authorization
 
     sync_papers_on_authorization(db, req, authorized_at=now)
+    from app.services.regeneration_service import sync_regeneration_approval_state
+
+    sync_regeneration_approval_state(db, release_request_id=req.id)
     _record_event(
         db,
         event_type="quorum_reached_and_authorized",
@@ -1055,6 +1062,9 @@ def revoke_release_request(db: Session, release_request_id: int, reason: str) ->
         release_request_id=req.id,
         details={"reason": req.revoked_reason, "tokens_revoked": len(tokens)},
     )
+    from app.services.regeneration_service import sync_regeneration_approval_state
+
+    sync_regeneration_approval_state(db, release_request_id=req.id)
     db.commit()
     db.refresh(req)
     return req
@@ -1249,6 +1259,9 @@ def submit_trustee_rejection(
             details={"rejected_count": len(rejected_ids), "quorum_required": req.quorum_required},
         )
 
+    from app.services.regeneration_service import sync_regeneration_approval_state
+
+    sync_regeneration_approval_state(db, release_request_id=req.id)
     db.commit()
     db.refresh(rejection)
     return rejection

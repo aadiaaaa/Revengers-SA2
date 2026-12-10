@@ -243,3 +243,79 @@ def verify_agent_request_signature(
         return True
     except (ValueError, InvalidSignature, Exception):
         return False
+
+
+REGEN_ACK_DOMAIN = "GHOST-REGEN-ACK-V1"
+
+
+def build_regeneration_ack_signing_bytes(
+    *,
+    job_uid: str,
+    centre_id: int,
+    paper_id: int,
+    replacement_version: int,
+    package_hash: str,
+    merkle_root: str,
+    nonce: str,
+) -> bytes:
+    canonical = (
+        f"{REGEN_ACK_DOMAIN}|{job_uid}|{int(centre_id)}|{int(paper_id)}|"
+        f"{int(replacement_version)}|{package_hash.lower()}|{merkle_root.lower()}|{nonce}"
+    )
+    return canonical.encode("utf-8")
+
+
+def sign_regeneration_ack(
+    *,
+    private_key_pem: str,
+    job_uid: str,
+    centre_id: int,
+    paper_id: int,
+    replacement_version: int,
+    package_hash: str,
+    merkle_root: str,
+    nonce: str,
+) -> str:
+    loaded = serialization.load_pem_private_key(private_key_pem.encode("utf-8"), password=None)
+    if not isinstance(loaded, Ed25519PrivateKey):
+        raise ValueError("Device private key must be an Ed25519 private key.")
+    msg = build_regeneration_ack_signing_bytes(
+        job_uid=job_uid,
+        centre_id=centre_id,
+        paper_id=paper_id,
+        replacement_version=replacement_version,
+        package_hash=package_hash,
+        merkle_root=merkle_root,
+        nonce=nonce,
+    )
+    return base64.b64encode(loaded.sign(msg)).decode("ascii")
+
+
+def verify_regeneration_ack_signature(
+    *,
+    public_key_pem: str,
+    signature_b64: str,
+    job_uid: str,
+    centre_id: int,
+    paper_id: int,
+    replacement_version: int,
+    package_hash: str,
+    merkle_root: str,
+    nonce: str,
+) -> bool:
+    try:
+        pub = load_device_public_key(public_key_pem)
+        sig = base64.b64decode(signature_b64, validate=True)
+        msg = build_regeneration_ack_signing_bytes(
+            job_uid=job_uid,
+            centre_id=centre_id,
+            paper_id=paper_id,
+            replacement_version=replacement_version,
+            package_hash=package_hash,
+            merkle_root=merkle_root,
+            nonce=nonce,
+        )
+        pub.verify(sig, msg)
+        return True
+    except (ValueError, InvalidSignature, Exception):
+        return False

@@ -1265,5 +1265,111 @@ export interface LockdownCentreNotification {
   containment_status: string;
   operational_instructions: string;
   replacement_status: string;
+  replacement_job_id?: number | null;
+  replacement_job_code?: string | null;
+  replacement_overall_status?: string | null;
+  replacement_version?: number | null;
   updated_at: string;
+}
+
+// --- GHOST REGENERATION Phase 3 (Replacement Papers, Distribution & Activation) ---
+export type RegenerationOverallStatus =
+  | 'pending_generation'
+  | 'generated'
+  | 'awaiting_approval'
+  | 'approved'
+  | 'distribution_pending'
+  | 'delivered'
+  | 'verification_pending'
+  | 'verified'
+  | 'ready_for_activation'
+  | 'active'
+  | 'failed';
+
+export interface RegenerationOverview {
+  total_jobs: number;
+  active_jobs: number;
+  generated_replacements: number;
+  awaiting_approval: number;
+  awaiting_delivery: number;
+  awaiting_verification: number;
+  ready_for_activation: number;
+  activated_replacements: number;
+  failed_jobs: number;
+}
+
+export interface RegenerationJobItem {
+  id: number;
+  job_uid: string;
+  job_code: string;
+  exam_id: number;
+  exam_code: string | null;
+  centre_id: number;
+  centre_code: string | null;
+  centre_name: string | null;
+  connectivity_mode: string | null;
+  incident_id: number | null;
+  incident_code: string | null;
+  containment_request_id: number | null;
+  original_paper_id: number;
+  paper_code: string | null;
+  original_version_id: number;
+  original_version_code: string | null;
+  original_version_number: number;
+  original_version_status: PaperVersionStatus | null;
+  replacement_version_id: number | null;
+  replacement_version_code: string | null;
+  replacement_version_number: number | null;
+  replacement_version_status: PaperVersionStatus | null;
+  replacement_package_id: number | null;
+  replacement_package_code: string | null;
+  replacement_package_hash: string | null;
+  replacement_registry_id: number | null;
+  replacement_release_request_id: number | null;
+  release_request_code: string | null;
+  release_request_status: string | null;
+  trustee_approvals_count: number;
+  trustee_quorum_required: number;
+  overall_status: RegenerationOverallStatus;
+  generation_status: string;
+  approval_status: string;
+  delivery_status: string;
+  verification_status: string;
+  activation_status: string;
+  is_offline_centre: boolean;
+  offline_contingency_required: boolean;
+  offline_contingency_note: string | null;
+  overlap_with_compromised_count: number;
+  constraints_summary: Record<string, unknown>;
+  approved_package_hash: string | null;
+  approved_merkle_root: string | null;
+  trustee_approved_at: string | null;
+  delivered_at: string | null;
+  verified_at: string | null;
+  activated_at: string | null;
+  failed_at: string | null;
+  failure_reason: string | null;
+  retry_count: number;
+  initiated_by_username: string;
+  activated_by_username: string | null;
+  ack_payload: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RegenerationAuditEventItem {
+  id: number;
+  actor_username: string;
+  actor_role: string;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  note: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface RegenerationJobDetail {
+  job: RegenerationJobItem;
+  audit_timeline: RegenerationAuditEventItem[];
 }

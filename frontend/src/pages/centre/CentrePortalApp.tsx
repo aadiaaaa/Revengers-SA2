@@ -37,7 +37,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import type { CentreSentinelStatusResponse, DatabaseHealthState } from '../../types/api';
+import type {
+  CentreSentinelStatusResponse,
+  DatabaseHealthState,
+  RegenerationJobItem,
+} from '../../types/api';
 import type { AuthenticatedUser, CentreOverview, CentrePaperFeedItem } from '../../types/rbac';
 
 interface CentrePortalAppProps {
@@ -76,6 +80,15 @@ export function CentrePortalApp({
   const [incidents, setIncidents] = useState<any[]>([]);
   const [audit, setAudit] = useState<any[]>([]);
   const [sentinelStatus, setSentinelStatus] = useState<CentreSentinelStatusResponse | null>(null);
+  const [regenJobs, setRegenJobs] = useState<RegenerationJobItem[]>([]);
+  const [ackJob, setAckJob] = useState<RegenerationJobItem | null>(null);
+  const [ackForm, setAckForm] = useState({
+    device_uid: '',
+    observed_package_hash: '',
+    nonce: '',
+    ack_signature_b64: '',
+  });
+  const [ackBusy, setAckBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'pass' | 'fail'; text: string } | null>(null);
   const [confirmAction, setConfirmAction] = useState<
     | { kind: 'toggle_invigilator'; id: number; code: string; fullName: string; isActive: boolean }
@@ -91,7 +104,7 @@ export function CentrePortalApp({
   const [devForm, setDevForm] = useState({ device_code: '', device_type: 'proctor_terminal', hostname: '', ip_address: '10.10.1.50' });
 
   const loadAll = useCallback(async () => {
-    const [ov, inv, st, ex, se, dv, pk, cp, inc, au, snt] = await Promise.all([
+    const [ov, inv, st, ex, se, dv, pk, cp, inc, au, snt, rgn] = await Promise.all([
       centreApi.getOverview(),
       centreApi.listInvigilators(),
       centreApi.listStudents(),
@@ -103,6 +116,7 @@ export function CentrePortalApp({
       centreApi.listIncidents(),
       centreApi.listAudit(),
       centreApi.getSentinelStatus().catch(() => null),
+      centreApi.listRegenerationJobs().catch(() => []),
     ]);
     setOverview(ov);
     setInvigilators(inv);
@@ -115,6 +129,7 @@ export function CentrePortalApp({
     setIncidents(inc);
     setAudit(au);
     setSentinelStatus(snt);
+    setRegenJobs(rgn);
     if (!sessForm.exam_id && ex.length > 0) setSessForm((p) => ({ ...p, exam_id: String(ex[0].id) }));
     if (!assignForm.session_id && se.length > 0) setAssignForm((p) => ({ ...p, session_id: String(se[0].id) }));
     if (!assignForm.student_id && st.length > 0) setAssignForm((p) => ({ ...p, student_id: String(st[0].id) }));
@@ -823,6 +838,117 @@ export function CentrePortalApp({
                     </div>
                   )}
 
+                  {regenJobs.length > 0 && (
+                    <div className="gp-card overflow-hidden">
+                      <div className="flex items-center justify-between border-b border-border bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground">
+                        <span>Replacement Papers &amp; Recovery ({regenJobs.length})</span>
+                        <span className="font-mono text-[11px] font-normal text-muted-foreground">
+                          Single-centre recovery status (cryptographic secrets remain isolated)
+                        </span>
+                      </div>
+                      <Table className="text-xs">
+                        <TableHeader>
+                          <TableRow className="hover:bg-transparent">
+                            <TableHead>Job / Paper</TableHead>
+                            <TableHead>Versions</TableHead>
+                            <TableHead>Trustees</TableHead>
+                            <TableHead>Delivery &amp; Verification</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead className="text-right">Centre Action</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {regenJobs.map((rj) => (
+                            <TableRow key={rj.id}>
+                              <TableCell>
+                                <div className="font-mono font-semibold text-foreground">{rj.job_code}</div>
+                                <div className="font-mono text-[11px] text-muted-foreground">
+                                  {rj.paper_code ?? `Paper #${rj.original_paper_id}`}
+                                </div>
+                              </TableCell>
+                              <TableCell className="font-mono text-[11px] text-muted-foreground">
+                                v{rj.original_version_number} ({rj.original_version_status ?? 'revoked'}) →{' '}
+                                {rj.replacement_version_number ? `v${rj.replacement_version_number}` : '—'}
+                              </TableCell>
+                              <TableCell className="font-mono text-[11px] text-foreground">
+                                {rj.trustee_approvals_count}/{rj.trustee_quorum_required} ({rj.approval_status})
+                              </TableCell>
+                              <TableCell className="font-mono text-[11px] text-muted-foreground">
+                                <div>Del: {rj.delivery_status}</div>
+                                <div>Ack: {rj.verification_status}</div>
+                                {rj.is_offline_centre && rj.offline_contingency_note && (
+                                  <div className="text-[10px] text-amber-700 dark:text-amber-400">
+                                    Offline: out-of-band sync required
+                                  </div>
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                <StatusBadge
+                                  size="sm"
+                                  status={
+                                    rj.overall_status === 'active' || rj.overall_status === 'ready_for_activation'
+                                      ? 'success'
+                                      : rj.overall_status === 'failed'
+                                        ? 'failed'
+                                        : 'pending'
+                                  }
+                                  label={rj.overall_status.replace(/_/g, ' ')}
+                                />
+                              </TableCell>
+                              <TableCell className="text-right space-x-2">
+                                {rj.approval_status === 'approved' && rj.delivery_status === 'pending' && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={ackBusy}
+                                    onClick={async () => {
+                                      setAckBusy(true);
+                                      setMsg(null);
+                                      try {
+                                        await centreApi.deliverRegenerationJob(rj.id);
+                                        setMsg({
+                                          tone: 'pass',
+                                          text: rj.is_offline_centre
+                                            ? `Offline contingency recorded for ${rj.job_code}. Reconnect centre before acknowledgement.`
+                                            : `Replacement package for ${rj.job_code} delivered.`,
+                                        });
+                                        await loadAll();
+                                      } catch (e) {
+                                        setMsg({ tone: 'fail', text: (e as Error).message });
+                                      } finally {
+                                        setAckBusy(false);
+                                      }
+                                    }}
+                                  >
+                                    {rj.is_offline_centre ? 'Export Offline' : 'Receive Package'}
+                                  </Button>
+                                )}
+                                {rj.delivery_status === 'delivered' && rj.verification_status !== 'verified' && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => {
+                                      setAckJob(rj);
+                                      setAckForm({
+                                        device_uid: '',
+                                        observed_package_hash: rj.replacement_package_hash ?? '',
+                                        nonce: `ack-${Date.now()}`,
+                                        ack_signature_b64: '',
+                                      });
+                                    }}
+                                  >
+                                    Submit Signed Ack
+                                  </Button>
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  )}
+
                   <div className="gp-card overflow-hidden">
                     <div className="flex items-center justify-between border-b border-border bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground">
                       <span>Centre Security Incidents ({sentinelStatus.incidents.length})</span>
@@ -1037,6 +1163,95 @@ export function CentrePortalApp({
           }
         }}
       />
+
+      <Dialog open={Boolean(ackJob)} onOpenChange={(open) => !open && setAckJob(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-mono text-sm">
+              Signed Receipt Acknowledgement — {ackJob?.job_code}
+            </DialogTitle>
+            <DialogDescription>
+              Submit an Ed25519 centre-agent receipt acknowledgement bound to the replacement
+              package hash, Merkle root, and fresh nonce.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-3 text-xs"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!ackJob) return;
+              setAckBusy(true);
+              setMsg(null);
+              try {
+                await centreApi.acknowledgeRegenerationJob(ackJob.id, ackForm);
+                setAckJob(null);
+                setMsg({
+                  tone: 'pass',
+                  text: `Verified signed centre acknowledgement for ${ackJob.job_code}. Ready for Super Admin activation.`,
+                });
+                await loadAll();
+              } catch (err) {
+                setMsg({ tone: 'fail', text: (err as Error).message });
+              } finally {
+                setAckBusy(false);
+              }
+            }}
+          >
+            <div className="space-y-1">
+              <label className="font-medium text-foreground">Enrolled Sentinel Device UID</label>
+              <input
+                type="text"
+                required
+                value={ackForm.device_uid}
+                onChange={(e) => setAckForm((f) => ({ ...f, device_uid: e.target.value }))}
+                placeholder="e.g. SENTINEL-DEV-001"
+                className="gp-input w-full font-mono"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-foreground">Observed Package SHA-256</label>
+              <input
+                type="text"
+                required
+                value={ackForm.observed_package_hash}
+                onChange={(e) =>
+                  setAckForm((f) => ({ ...f, observed_package_hash: e.target.value }))
+                }
+                className="gp-input w-full font-mono"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-foreground">Replay-Protected Nonce</label>
+              <input
+                type="text"
+                required
+                value={ackForm.nonce}
+                onChange={(e) => setAckForm((f) => ({ ...f, nonce: e.target.value }))}
+                className="gp-input w-full font-mono"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-foreground">Ed25519 Signature (Base64)</label>
+              <textarea
+                rows={3}
+                required
+                value={ackForm.ack_signature_b64}
+                onChange={(e) => setAckForm((f) => ({ ...f, ack_signature_b64: e.target.value }))}
+                placeholder="Base64 Ed25519 signature over GHOST-REGEN-ACK-V1"
+                className="gp-input w-full font-mono"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setAckJob(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" disabled={ackBusy}>
+                {ackBusy ? 'Verifying…' : 'Verify & Acknowledge'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </PortalShell>
   );
 }

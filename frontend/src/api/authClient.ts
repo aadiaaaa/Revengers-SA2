@@ -13,7 +13,12 @@ import type {
   StudentPublishedResultDetail,
   StudentPublishedResultItem,
 } from '../types/rbac';
-import type { CentreSentinelStatusResponse, SentinelEventListResponse } from '../types/api';
+import type {
+  CentreSentinelStatusResponse,
+  RegenerationJobDetail,
+  RegenerationJobItem,
+  SentinelEventListResponse,
+} from '../types/api';
 import type { InvigilatorSentinelAlert } from '../types/rbac';
 
 const AUTH_STORAGE_KEY = 'ghost_auth_session';
@@ -409,6 +414,25 @@ export const centreApi = {
     const q = qs.toString();
     return portalFetch<SentinelEventListResponse>(`/centre/sentinel/events${q ? `?${q}` : ''}`);
   },
+  listRegenerationJobs: () =>
+    portalFetch<RegenerationJobItem[]>('/centre/sentinel/regeneration'),
+  deliverRegenerationJob: (jobId: number) =>
+    portalFetch<RegenerationJobDetail>(`/centre/sentinel/regeneration/${jobId}/deliver`, {
+      method: 'POST',
+    }),
+  acknowledgeRegenerationJob: (
+    jobId: number,
+    body: {
+      device_uid: string;
+      observed_package_hash: string;
+      nonce: string;
+      ack_signature_b64: string;
+    },
+  ) =>
+    portalFetch<RegenerationJobDetail>(`/centre/sentinel/regeneration/${jobId}/acknowledge`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };
 
 export const invigilatorApi = {

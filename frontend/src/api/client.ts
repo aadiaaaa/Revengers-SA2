@@ -32,6 +32,9 @@ import type {
   QuarantineRecordItem,
   Question,
   QuestionListResponse,
+  RegenerationJobDetail,
+  RegenerationJobItem,
+  RegenerationOverview,
   RegistryIntegrityReport,
   RegistryLeafListResponse,
   ReleaseCertificate,
@@ -584,5 +587,42 @@ export const api = {
     request<QuarantineRecordItem>(`/sentinel/lockdown/quarantine/${quarantineId}/release`, {
       method: 'POST',
       body: JSON.stringify({ release_reason }),
+    }),
+
+  // GHOST REGENERATION Phase 3 — Replacement Generation, Distribution & Activation
+  getRegenerationOverview: () =>
+    request<RegenerationOverview>('/sentinel/regeneration/overview'),
+  listRegenerationJobs: (params?: { centre_id?: number; status?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.centre_id) qs.set('centre_id', String(params.centre_id));
+    if (params?.status && params.status !== 'all') qs.set('status', params.status);
+    const q = qs.toString();
+    return request<RegenerationJobItem[]>(`/sentinel/regeneration/jobs${q ? `?${q}` : ''}`);
+  },
+  createRegenerationJob: (body: {
+    paper_id: number;
+    original_version_number?: number;
+    containment_request_id?: number;
+    incident_id?: number;
+  }) =>
+    request<RegenerationJobDetail>('/sentinel/regeneration/jobs', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getRegenerationJobDetail: (jobId: number) =>
+    request<RegenerationJobDetail>(`/sentinel/regeneration/jobs/${jobId}`),
+  retryRegenerationJob: (jobId: number) =>
+    request<RegenerationJobDetail>(`/sentinel/regeneration/jobs/${jobId}/retry`, {
+      method: 'POST',
+    }),
+  deliverRegenerationJob: (jobId: number, allowOfflineBundleExportOnly = false) =>
+    request<RegenerationJobDetail>(`/sentinel/regeneration/jobs/${jobId}/deliver`, {
+      method: 'POST',
+      body: JSON.stringify({ allow_offline_bundle_export_only: allowOfflineBundleExportOnly }),
+    }),
+  activateRegenerationJob: (jobId: number, activationNote?: string) =>
+    request<RegenerationJobDetail>(`/sentinel/regeneration/jobs/${jobId}/activate`, {
+      method: 'POST',
+      body: JSON.stringify({ activation_note: activationNote || null }),
     }),
 };

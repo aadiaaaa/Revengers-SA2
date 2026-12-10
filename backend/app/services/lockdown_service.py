@@ -549,6 +549,20 @@ def approve_containment_request(
         db.rollback()
         raise
 
+    # Phase 3 GHOST REGENERATION: automatically create replacement job for authorized containment
+    from app.services.regeneration_service import create_regeneration_job
+
+    create_regeneration_job(
+        db,
+        paper_id=paper.id,
+        original_version_number=pv.version_number,
+        containment_request_id=req.id,
+        incident_id=req.incident_id,
+        actor_user=actor_user,
+        actor_username=actor_username,
+        raise_on_generation_error=False,
+    )
+
     return get_containment_request_detail(db, req.id)
 
 
@@ -1067,12 +1081,41 @@ def get_centre_lockdown_notifications(db: Session, *, centre_id: int) -> dict[st
         ).all()
     )
 
+    from app.models import RegenerationJob
+
     notifications: list[dict[str, Any]] = []
     for req in reqs:
         pv = db.get(PaperVersion, req.paper_version_id)
         paper = db.get(Paper, req.paper_id)
         inc = db.get(SecurityIncident, req.incident_id) if req.incident_id else None
         is_revoked = pv is not None and pv.status == "revoked"
+        regen = db.scalar(
+            select(RegenerationJob)
+            .where(RegenerationJob.original_paper_id == req.paper_id)
+            .order_by(RegenerationJob.id.desc())
+            .limit(1)
+        )
+        if regen is not None:
+            rep_status = f"Replacement v{regen.replacement_version_number or '?'} · {regen.overall_status}"
+        elif is_revoked:
+            rep_status = "Replacement generation initializing"
+        else:
+            rep_status = "Awaiting containment approval before regeneration"
+        if regen is not None and regen.overall_status == "activated":
+            instructions = (
+                f"Compromised v{req.paper_version} remains revoked. Replacement v{regen.replacement_version_number} "
+                "is verified and ACTIVE for authorized student sessions."
+            )
+        elif is_revoked:
+            instructions = (
+                "HALT new examination sessions and submissions for this revoked paper version immediately. "
+                "Preserve local centre host logs and await authorized replacement instructions."
+            )
+        else:
+            instructions = (
+                "Paper version is flagged pending Super Admin containment review. "
+                "Avoid new distribution and monitor invigilator room status."
+            )
         notifications.append(
             {
                 "request_code": req.request_code,
@@ -1082,13 +1125,12 @@ def get_centre_lockdown_notifications(db: Session, *, centre_id: int) -> dict[st
                 "version_status": pv.status if pv else "flagged",
                 "incident_code": inc.incident_code if inc else None,
                 "containment_status": req.status,
-                "operational_instructions": (
-                    "HALT new examination sessions and submissions for this revoked paper version immediately. "
-                    "Preserve local centre host logs and await authorized replacement instructions."
-                    if is_revoked
-                    else "Paper version is flagged pending Super Admin containment review. Avoid new distribution and monitor invigilator room status."
-                ),
-                "replacement_status": "Not issued (Phase 3 replacement workflow pending)",
+                "operational_instructions": instructions,
+                "replacement_status": rep_status,
+                "replacement_job_id": regen.id if regen else None,
+                "replacement_job_code": regen.job_code if regen else None,
+                "replacement_overall_status": regen.overall_status if regen else None,
+                "replacement_version": regen.replacement_version_number if regen else None,
                 "updated_at": req.updated_at.isoformat(),
             }
         )

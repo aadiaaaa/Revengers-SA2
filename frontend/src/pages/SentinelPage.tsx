@@ -17,6 +17,7 @@ import {
 import { api } from '../api/client';
 import { ConfirmActionDialog } from '../components/ConfirmActionDialog';
 import { GhostLockdownPanel } from '../components/GhostLockdownPanel';
+import { GhostRegenerationPanel } from '../components/GhostRegenerationPanel';
 import { Button } from '@/components/ui/button';
 import { CorbelPageHeader, CorbelSegmentedControl } from '@/components/ui/corbel-kit';
 import {
@@ -134,7 +135,7 @@ const EVENT_TYPE_OPTIONS = [
 ];
 
 export function SentinelPage() {
-  const [tab, setTab] = useState<'incidents' | 'events' | 'devices' | 'lockdown'>('incidents');
+  const [tab, setTab] = useState<'incidents' | 'events' | 'devices' | 'lockdown' | 'regeneration'>('incidents');
   const [overview, setOverview] = useState<SentinelOverview | null>(null);
   const [devices, setDevices] = useState<SentinelDevice[]>([]);
   const [incidents, setIncidents] = useState<SentinelIncident[]>([]);
@@ -459,6 +460,7 @@ export function SentinelPage() {
             { id: 'events', label: 'Security Events', count: eventsTotal },
             { id: 'devices', label: 'Monitoring Agents', count: devices.length },
             { id: 'lockdown', label: 'Containment & Lockdown' },
+            { id: 'regeneration', label: 'Ghost Regeneration' },
           ]}
         />
         <span className="font-mono text-[11px] text-muted-foreground">
@@ -470,6 +472,7 @@ export function SentinelPage() {
 
       {/* TAB 1: Active & Historical Incidents */}
       {tab === 'lockdown' && <GhostLockdownPanel onMutated={refreshAll} />}
+      {tab === 'regeneration' && <GhostRegenerationPanel onMutated={refreshAll} />}
 
       {tab === 'incidents' && (
         <section className="gp-card overflow-hidden">

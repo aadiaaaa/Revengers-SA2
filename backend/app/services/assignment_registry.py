@@ -91,6 +91,7 @@ def commit_assignment_registry(
     initiated_by: str = "system-custodian",
     key_provider: KeyProvider | None = None,
     archive: CommitmentArchive | None = None,
+    update_live_papers: bool = True,
 ) -> AssignmentRegistry:
     """
     Commit an immutable Merkle assignment registry for all centre papers and
@@ -160,7 +161,7 @@ def commit_assignment_registry(
                 paper_id=paper.id,
                 package_id=pkg.id,
                 package_version=pkg.package_version,
-                question_set_hash=paper.question_set_hash,
+                question_set_hash=pkg.question_set_hash or paper.question_set_hash,
                 encrypted_package_hash=pkg.package_hash,
                 registry_version=next_version,
             )
@@ -254,16 +255,17 @@ def commit_assignment_registry(
     )
     db.add(db_commitment)
 
-    leaf_hash_by_paper = {row["paper_id"]: row["leaf_hash"] for row in leaf_rows}
-    for paper, _ in paper_rows:
-        lh = leaf_hash_by_paper.get(paper.id)
-        if lh is not None:
-            paper.merkle_registry_id = registry.id
-            paper.merkle_leaf_hash = lh
-            paper.merkle_root = tree.root
-            paper.merkle_registered_at = paper.merkle_registered_at or now
-            if paper.lifecycle_status == "GENERATED":
-                paper.lifecycle_status = "MERKLE_REGISTERED"
+    if update_live_papers:
+        leaf_hash_by_paper = {row["paper_id"]: row["leaf_hash"] for row in leaf_rows}
+        for paper, _ in paper_rows:
+            lh = leaf_hash_by_paper.get(paper.id)
+            if lh is not None:
+                paper.merkle_registry_id = registry.id
+                paper.merkle_leaf_hash = lh
+                paper.merkle_root = tree.root
+                paper.merkle_registered_at = paper.merkle_registered_at or now
+                if paper.lifecycle_status == "GENERATED":
+                    paper.lifecycle_status = "MERKLE_REGISTERED"
 
     db.commit()
     db.refresh(registry)

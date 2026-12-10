@@ -1033,6 +1033,7 @@ class ExaminationAssignment(Base):
     paper_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("papers.id", ondelete="SET NULL"), nullable=True
     )
+    paper_version_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     seat_number: Mapped[str] = mapped_column(String(24), nullable=False, default="S-001")
     attendance_status: Mapped[str] = mapped_column(String(24), nullable=False, default="present")
     submission_status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_started")
@@ -1460,10 +1461,25 @@ class PaperVersion(Base):
     package_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("encrypted_packages.id", ondelete="SET NULL"), nullable=True
     )
+    parent_version_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("paper_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    regeneration_job_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("regeneration_jobs.id", name="fk_paper_versions_regen_job_id", ondelete="SET NULL", use_alter=True),
+        nullable=True,
+    )
     version_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     version_code: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="prepared")
     is_current: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    question_set_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    easy_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    medium_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hard_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_setter_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    distinct_setters: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    overlap_with_parent: Mapped[int | None] = mapped_column(Integer, nullable=True)
     forensic_package_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     prepared_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     encrypted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -1593,3 +1609,147 @@ class QuarantineRecord(Base):
     released_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
     release_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PaperVersionQuestion(Base):
+    __tablename__ = "paper_version_questions"
+    __table_args__ = (
+        UniqueConstraint("paper_version_id", "question_id", name="uq_pvq_version_question"),
+        UniqueConstraint("paper_version_id", "position", name="uq_pvq_version_position"),
+        CheckConstraint("position >= 1", name="ck_pvq_position_pos"),
+        CheckConstraint("marks > 0", name="ck_pvq_marks_pos"),
+        Index("ix_pvq_paper_ver", "paper_id", "version_number"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    paper_version_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("paper_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    paper_id: Mapped[int] = mapped_column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    question_id: Mapped[int] = mapped_column(Integer, ForeignKey("questions.id", ondelete="RESTRICT"), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    marks: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class RegenerationJob(Base):
+    __tablename__ = "regeneration_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "overall_status IN ("
+            "'generation_pending', 'generated', 'awaiting_approval', 'approved', "
+            "'distribution_pending', 'delivered', 'verification_pending', 'verified', "
+            "'ready_for_activation', 'active', 'failed'"
+            ")",
+            name="ck_regen_jobs_overall_status",
+        ),
+        CheckConstraint(
+            "generation_status IN ('pending', 'generated', 'failed')",
+            name="ck_regen_jobs_gen_status",
+        ),
+        CheckConstraint(
+            "approval_status IN ('not_started', 'awaiting_trustees', 'approved', 'rejected', 'invalidated')",
+            name="ck_regen_jobs_approval_status",
+        ),
+        CheckConstraint(
+            "delivery_status IN ('pending', 'distribution_pending', 'delivered', 'failed')",
+            name="ck_regen_jobs_delivery_status",
+        ),
+        CheckConstraint(
+            "verification_status IN ('pending', 'verification_pending', 'verified', 'failed')",
+            name="ck_regen_jobs_verification_status",
+        ),
+        CheckConstraint(
+            "activation_status IN ('pending', 'ready_for_activation', 'active', 'blocked')",
+            name="ck_regen_jobs_activation_status",
+        ),
+        Index("ix_regen_jobs_centre_status", "centre_id", "overall_status"),
+        Index("ix_regen_jobs_orig_paper", "original_paper_id", "original_version_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_uid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, index=True)
+    job_code: Mapped[str] = mapped_column(String(48), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False)
+    incident_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("security_incidents.id", ondelete="SET NULL"), nullable=True
+    )
+    containment_request_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("containment_requests.id", ondelete="SET NULL"), nullable=True
+    )
+    original_paper_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False
+    )
+    original_version_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("paper_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    original_version_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    replacement_version_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("paper_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    replacement_version_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    replacement_package_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("encrypted_packages.id", ondelete="SET NULL"), nullable=True
+    )
+    replacement_registry_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("assignment_registries.id", ondelete="SET NULL"), nullable=True
+    )
+    replacement_release_request_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("release_requests.id", ondelete="SET NULL"), nullable=True
+    )
+    overall_status: Mapped[str] = mapped_column(String(32), nullable=False, default="generation_pending")
+    generation_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    approval_status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_started")
+    delivery_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    verification_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    activation_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    is_offline_centre: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    offline_contingency_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    offline_contingency_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    overlap_with_compromised_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    constraints_summary_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    approved_package_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    approved_merkle_root: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    trustee_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    initiated_by_username: Mapped[str] = mapped_column(String(80), nullable=False, default="system-admin")
+    activated_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    ack_device_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("security_devices.id", ondelete="SET NULL"), nullable=True
+    )
+    ack_nonce: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    ack_signature_b64: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ack_payload_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class RegenerationAuditEvent(Base):
+    __tablename__ = "regeneration_audit_events"
+    __table_args__ = (
+        Index("ix_regen_audit_job_ts", "regeneration_job_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    regeneration_job_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("regeneration_jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    actor_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_username: Mapped[str] = mapped_column(String(80), nullable=False)
+    actor_role: Mapped[str] = mapped_column(String(32), nullable=False, default="SYSTEM")
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    from_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    to_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    note: Mapped[str] = mapped_column(Text, nullable=False)
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)

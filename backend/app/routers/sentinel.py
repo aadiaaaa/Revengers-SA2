@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -36,6 +36,17 @@ from app.services.lockdown_service import (
     reject_containment_request,
     release_quarantine_record,
     supersede_paper_version,
+)
+from app.services.regeneration_service import (
+    RegenerationError,
+    activate_replacement_version,
+    create_regeneration_job,
+    deliver_replacement_package,
+    get_regeneration_job_detail,
+    get_regeneration_overview,
+    list_regeneration_jobs,
+    retry_failed_regeneration_job,
+    verify_and_acknowledge_replacement,
 )
 
 router = APIRouter(prefix="/api/sentinel", tags=["ghost-sentinel"])
@@ -466,4 +477,142 @@ def lockdown_release_quarantine(
         release_reason=payload.release_reason,
         actor_user=ctx.user,
         actor_username=_admin_username(ctx),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: GHOST REGENERATION — Replacement Papers, Distribution & Activation
+# ---------------------------------------------------------------------------
+class RegenerationCreateIn(BaseModel):
+    paper_id: int
+    original_version_number: int | None = None
+    containment_request_id: int | None = None
+    incident_id: int | None = None
+
+
+class RegenerationDeliverIn(BaseModel):
+    allow_offline_bundle_export_only: bool = False
+
+
+class RegenerationActivateIn(BaseModel):
+    activation_note: str | None = Field(default=None, max_length=500)
+
+
+class AgentRegenerationAckIn(BaseModel):
+    observed_package_hash: str = Field(min_length=64, max_length=64)
+    nonce: str = Field(min_length=8, max_length=128)
+    ack_signature_b64: str = Field(min_length=16, max_length=512)
+
+
+@router.get("/regeneration/overview")
+def regeneration_overview(
+    ctx: AuthContext = Depends(require_role("SUPER_ADMIN", permission="sentinel.manage")),
+    db: Session = Depends(get_db),
+):
+    return get_regeneration_overview(db)
+
+
+@router.get("/regeneration/jobs")
+def regeneration_jobs(
+    centre_id: int | None = Query(default=None),
+    status_filter: str | None = Query(default=None, alias="status"),
+    ctx: AuthContext = Depends(require_role("SUPER_ADMIN", permission="sentinel.manage")),
+    db: Session = Depends(get_db),
+):
+    return list_regeneration_jobs(db, centre_id=centre_id, status_filter=status_filter)
+
+
+@router.post("/regeneration/jobs", status_code=status.HTTP_201_CREATED)
+def regeneration_create_job(
+    payload: RegenerationCreateIn,
+    ctx: AuthContext = Depends(require_role("SUPER_ADMIN", permission="sentinel.manage")),
+    db: Session = Depends(get_db),
+):
+    try:
+        return create_regeneration_job(
+            db,
+            paper_id=payload.paper_id,
+            original_version_number=payload.original_version_number,
+            containment_request_id=payload.containment_request_id,
+            incident_id=payload.incident_id,
+            actor_user=ctx.user,
+            actor_username=_admin_username(ctx),
+            raise_on_generation_error=False,
+        )
+    except RegenerationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/regeneration/jobs/{job_id}")
+def regeneration_job_detail(
+    job_id: int,
+    ctx: AuthContext = Depends(require_role("SUPER_ADMIN", permission="sentinel.manage")),
+    db: Session = Depends(get_db),
+):
+    return get_regeneration_job_detail(db, job_id)
+
+
+@router.post("/regeneration/jobs/{job_id}/retry")
+def regeneration_retry_job(
+    job_id: int,
+    ctx: AuthContext = Depends(require_role("SUPER_ADMIN", permission="sentinel.manage")),
+    db: Session = Depends(get_db),
+):
+    return retry_failed_regeneration_job(
+        db,
+        job_id=job_id,
+        actor_user=ctx.user,
+        actor_username=_admin_username(ctx),
+    )
+
+
+@router.post("/regeneration/jobs/{job_id}/deliver")
+def regeneration_deliver_job(
+    job_id: int,
+    payload: RegenerationDeliverIn | None = None,
+    ctx: AuthContext = Depends(require_role("SUPER_ADMIN", permission="sentinel.manage")),
+    db: Session = Depends(get_db),
+):
+    return deliver_replacement_package(
+        db,
+        job_id=job_id,
+        allow_offline_bundle_export_only=(payload.allow_offline_bundle_export_only if payload else False),
+        actor_user=ctx.user,
+        actor_username=_admin_username(ctx),
+    )
+
+
+@router.post("/regeneration/jobs/{job_id}/activate")
+def regeneration_activate_job(
+    job_id: int,
+    payload: RegenerationActivateIn | None = None,
+    ctx: AuthContext = Depends(require_role("SUPER_ADMIN", permission="sentinel.manage")),
+    db: Session = Depends(get_db),
+):
+    return activate_replacement_version(
+        db,
+        job_id=job_id,
+        actor_user=ctx.user,
+        actor_username=_admin_username(ctx),
+        activation_note=payload.activation_note if payload else None,
+    )
+
+
+@router.post("/agent/regeneration/{job_id}/verify-ack")
+def agent_regeneration_verify_ack(
+    job_id: int,
+    payload: AgentRegenerationAckIn,
+    device: SecurityDevice = Depends(_authenticate_agent),
+    db: Session = Depends(get_db),
+):
+    return verify_and_acknowledge_replacement(
+        db,
+        job_id=job_id,
+        acting_centre_id=device.centre_id,
+        device_uid=device.device_uid,
+        observed_package_hash=payload.observed_package_hash,
+        nonce=payload.nonce,
+        ack_signature_b64=payload.ack_signature_b64,
+        actor_user=None,
+        actor_username=device.device_uid,
     )

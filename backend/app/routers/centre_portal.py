@@ -1052,3 +1052,71 @@ def list_own_centre_sentinel_events(
         page=page,
         page_size=page_size,
     )
+
+
+class CentreRegenerationAckIn(BaseModel):
+    device_uid: str = Field(min_length=3, max_length=64)
+    observed_package_hash: str = Field(min_length=64, max_length=64)
+    nonce: str = Field(min_length=8, max_length=128)
+    ack_signature_b64: str = Field(min_length=16, max_length=512)
+
+
+@router.get("/sentinel/regeneration")
+def list_own_centre_regeneration_jobs(
+    centre_id: int | None = Query(default=None),
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """
+    Centre Administrator view of replacement paper jobs scoped strictly to their own centre.
+    Exposes sanitized status, hashes, trustee quorum progress, and offline contingency guidance —
+    never question content or decryption secrets.
+    """
+    from app.services.regeneration_service import list_regeneration_jobs
+
+    centre = _assert_own_centre(db, ctx, centre_id)
+    return list_regeneration_jobs(db, centre_id=centre.id)
+
+
+@router.post("/sentinel/regeneration/{job_id}/deliver")
+def deliver_own_centre_regeneration(
+    job_id: int,
+    centre_id: int | None = Query(default=None),
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.regeneration_service import deliver_replacement_package
+
+    centre = _assert_own_centre(db, ctx, centre_id)
+    return deliver_replacement_package(
+        db,
+        job_id=job_id,
+        requesting_centre_id=centre.id,
+        allow_offline_bundle_export_only=(centre.connectivity_mode == "offline"),
+        actor_user=ctx.user,
+        actor_username=ctx.user.username if ctx.user else centre.code,
+    )
+
+
+@router.post("/sentinel/regeneration/{job_id}/acknowledge")
+def acknowledge_own_centre_regeneration(
+    job_id: int,
+    payload: CentreRegenerationAckIn,
+    centre_id: int | None = Query(default=None),
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.regeneration_service import verify_and_acknowledge_replacement
+
+    centre = _assert_own_centre(db, ctx, centre_id)
+    return verify_and_acknowledge_replacement(
+        db,
+        job_id=job_id,
+        acting_centre_id=centre.id,
+        device_uid=payload.device_uid,
+        observed_package_hash=payload.observed_package_hash,
+        nonce=payload.nonce,
+        ack_signature_b64=payload.ack_signature_b64,
+        actor_user=ctx.user,
+        actor_username=ctx.user.username if ctx.user else centre.code,
+    )

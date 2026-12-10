@@ -15,6 +15,7 @@ from app.models import (
     Centre,
     EncryptedPackage,
     Paper,
+    PaperVersion,
 )
 from app.services.key_manager import KeyProvider, get_key_provider
 from app.services.merkle_tree import BinaryMerkleTree, compute_leaf_hash
@@ -204,6 +205,16 @@ def verify_registry_integrity(
         else []
     )
     pkg_by_id = {pkg.id: pkg for pkg in live_pkgs}
+    live_versions = (
+        list(
+            db.scalars(
+                select(PaperVersion).where(PaperVersion.paper_id.in_(paper_ids))
+            ).all()
+        )
+        if paper_ids
+        else []
+    )
+    pv_by_paper_ver = {(pv.paper_id, pv.version_number): pv for pv in live_versions}
     centre_codes = {
         cid: code
         for cid, code in db.execute(select(Centre.id, Centre.code)).all()
@@ -231,9 +242,18 @@ def verify_registry_integrity(
             )
             continue
 
-        if live_paper.id != lf.paper_id or not hmac.compare_digest(
-            live_paper.question_set_hash.lower(), lf.question_set_hash.lower()
-        ):
+        pv_row = pv_by_paper_ver.get((live_paper.id, lf.package_version))
+        expected_qset_hash = (
+            pv_row.question_set_hash
+            if (pv_row is not None and pv_row.question_set_hash)
+            else live_paper.question_set_hash
+        )
+        same_as_current = lf.package_version == (live_paper.current_version or 1)
+        qset_matches = hmac.compare_digest(expected_qset_hash.lower(), lf.question_set_hash.lower()) and (
+            not same_as_current
+            or hmac.compare_digest(live_paper.question_set_hash.lower(), lf.question_set_hash.lower())
+        )
+        if live_paper.id != lf.paper_id or not qset_matches:
             live_assignments_match = False
             mismatches.append(
                 {
@@ -261,10 +281,14 @@ def verify_registry_integrity(
             )
             continue
 
+        pkg_qset_ok = not live_pkg.question_set_hash or hmac.compare_digest(
+            live_pkg.question_set_hash.lower(), lf.question_set_hash.lower()
+        )
         if (
             live_pkg.paper_id != lf.paper_id
             or live_pkg.centre_id != lf.centre_id
             or live_pkg.package_version != lf.package_version
+            or not pkg_qset_ok
             or not hmac.compare_digest(live_pkg.package_hash.lower(), lf.encrypted_package_hash.lower())
         ):
             live_assignments_match = False
