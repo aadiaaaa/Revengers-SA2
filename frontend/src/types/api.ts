@@ -1592,3 +1592,58 @@ export interface ForensicCaseDetail {
   findings: ForensicFindingItem[];
   reports: ForensicReportItem[];
 }
+
+// --- Stage 1: SMS Offline Release Capsules (<=200B) ---
+export interface HardwareSecurityStatus {
+  tpm_available: boolean;
+  hardware_backed: boolean;
+  platform: string;
+  mode_label: string;
+  detail: string;
+}
+
+export interface SmsReleaseCapsuleItem {
+  id: number;
+  capsule_uid: string;
+  capsule_code: string;
+  exam_id: number;
+  centre_id: number;
+  centre_code: string | null;
+  centre_name: string | null;
+  paper_id: number;
+  paper_version: number;
+  release_request_id: number;
+  epoch: number;
+  valid_from: string;
+  valid_until: string;
+  package_hash: string;
+  capsule_sha256: string;
+  capsule_byte_length: number;
+  capsule_b64: string;
+  sms_segments: string[];
+  qr_payload: string;
+  provider_name: string;
+  recipient_phone: string | null;
+  provider_message_id: string | null;
+  delivery_status: string;
+  attempt_count: number;
+  centre_acknowledged: boolean;
+  acknowledged_at: string | null;
+  ack_device_uid: string | null;
+  error_detail: string | null;
+  created_at: string;
+}
+
+export interface SmsCapsuleListResponse {
+  exam_id: number;
+  total: number;
+  hardware_security: HardwareSecurityStatus;
+  capsules: SmsReleaseCapsuleItem[];
+}
+
+export interface SmsCapsuleIssueResponse {
+  exam_id: number;
+  issued_count: number;
+  hardware_security: HardwareSecurityStatus;
+  capsules: SmsReleaseCapsuleItem[];
+}

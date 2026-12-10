@@ -485,6 +485,9 @@ def _classify_event(
     if event_type == "benign_system_activity":
         return "benign_system", "info", False
 
+    if event_type == "operational_unlock":
+        return "operational", "info", False
+
     if (
         is_benign_proc
         and event_type in ("unauthorized_file_access", "unexpected_file_copy_export")
@@ -521,7 +524,7 @@ def _apply_escalation_policy(
       - Attempt >= threshold (default 3) -> Critical Escalation (level 3, stage='critical_escalation',
         flagged centre + device + Super Admin audit notification)
     """
-    if event.classification == "benign_system":
+    if event.classification in ("benign_system", "operational"):
         event.escalation_stage = "none"
         return None, "none"
 

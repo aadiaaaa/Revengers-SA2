@@ -158,6 +158,7 @@ class Centre(Base):
     region: Mapped[str] = mapped_column(String(80), nullable=False)
     capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
     connectivity_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="online")
+    contact_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     x25519_public_key_b64: Mapped[str | None] = mapped_column(String(64), nullable=True)
     key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -2017,6 +2018,81 @@ class ForensicReport(Base):
     approved_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
     finalization_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     amendment_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    report_created_at_anchor: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+# ---------------------------------------------------------------------------
+# Stage 1: SMS-Based Offline Release Foundation (Kc provisioning & <=200B Capsules)
+# ---------------------------------------------------------------------------
+class CentreKeyProvisioning(Base):
+    __tablename__ = "centre_key_provisioning"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'rotated', 'revoked')", name="ck_centre_kc_status"),
+        UniqueConstraint("centre_id", "key_version", name="uq_centre_kc_version"),
+        Index("ix_centre_kc_active", "centre_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    centre_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    key_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    kc_wrapped_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    kc_nonce_b64: Mapped[str] = mapped_column(String(32), nullable=False)
+    kc_tag_b64: Mapped[str] = mapped_column(String(32), nullable=False)
+    kc_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    tpm_backed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    keystore_type: Mapped[str] = mapped_column(String(48), nullable=False, default="platform_file_keystore")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
+    provisioned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SmsReleaseCapsule(Base):
+    __tablename__ = "sms_release_capsules"
+    __table_args__ = (
+        CheckConstraint(
+            "delivery_status IN ('pending', 'sent', 'failed', 'superseded', 'revoked')",
+            name="ck_sms_capsule_delivery_status",
+        ),
+        CheckConstraint("capsule_byte_length <= 200", name="ck_sms_capsule_max_200b"),
+        UniqueConstraint("exam_id", "centre_id", "paper_version", "epoch", name="uq_sms_capsule_epoch"),
+        Index("ix_sms_capsule_exam_centre", "exam_id", "centre_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    capsule_uid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, index=True)
+    capsule_code: Mapped[str] = mapped_column(String(48), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False)
+    paper_id: Mapped[int] = mapped_column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    paper_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    release_request_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("release_requests.id", ondelete="CASCADE"), nullable=False
+    )
+    epoch: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    valid_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    package_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    capsule_sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    capsule_nonce_sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    capsule_byte_length: Mapped[int] = mapped_column(Integer, nullable=False)
+    capsule_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    sms_segments_json: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    qr_payload: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_name: Mapped[str] = mapped_column(String(32), nullable=False, default="mock")
+    recipient_phone: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider_message_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    delivery_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    centre_acknowledged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ack_device_uid: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow

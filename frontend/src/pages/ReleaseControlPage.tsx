@@ -44,10 +44,12 @@ import type {
   CentreReleaseDashboardResponse,
   CentreReleaseDashboardRow,
   Exam,
+  HardwareSecurityStatus,
   PaperLifecycleSummary,
   ReleaseEvent,
   ReleaseRequest,
   ReleaseToken,
+  SmsReleaseCapsuleItem,
   Trustee,
 } from '../types/api';
 
@@ -108,6 +110,9 @@ export function ReleaseControlPage() {
   const [lifecycleSummary, setLifecycleSummary] = useState<PaperLifecycleSummary | null>(null);
   const [allCentreRows, setAllCentreRows] = useState<CentreReleaseDashboardRow[]>([]);
   const [events, setEvents] = useState<ReleaseEvent[]>([]);
+  const [smsCapsules, setSmsCapsules] = useState<SmsReleaseCapsuleItem[]>([]);
+  const [hwSecurity, setHwSecurity] = useState<HardwareSecurityStatus | null>(null);
+  const [smsOnlyOffline, setSmsOnlyOffline] = useState(true);
 
   const [selectedExamId, setSelectedExamId] = useState<number | undefined>(undefined);
   const [releaseScope, setReleaseScope] = useState<string>('all_centres');
@@ -198,7 +203,7 @@ export function ReleaseControlPage() {
         : reqList[0] ?? null;
       setActiveRequest(currentReq);
 
-      const [dashRes, tokList, lcSummary] = await Promise.all([
+      const [dashRes, tokList, lcSummary, smsRes] = await Promise.all([
         api.getCentreReleaseDashboard({
           request_id: currentReq?.id,
           registry_id: currentReq?.registry_id ?? committedForExam?.id,
@@ -209,12 +214,17 @@ export function ReleaseControlPage() {
           ? api.listReleaseTokens(currentReq.id, { limit: 500 })
           : Promise.resolve([]),
         api.getPaperLifecycleSummary(effectiveExamId).catch(() => null),
+        effectiveExamId !== undefined
+          ? api.listSmsCapsules(effectiveExamId, adminToken.trim() || undefined).catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       const uniqueRows = deduplicateCentreRows(dashRes.items);
       const syncedAt = new Date().toISOString();
       setCentreSummary(dashRes.summary);
       setLifecycleSummary(lcSummary);
+      setSmsCapsules(smsRes?.capsules ?? []);
+      setHwSecurity(smsRes?.hardware_security ?? null);
       setAllCentreRows(uniqueRows);
       setTokens(tokList);
       setUsingCachedSnapshot(false);
@@ -308,6 +318,89 @@ export function ReleaseControlPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to revoke trustee.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleProvisionSmsCapsules = async () => {
+    if (!selectedExamId) return;
+    const tok = requireToken();
+    if (tok === null) return;
+    setBusy(true);
+    setError(null);
+    setBanner(null);
+    try {
+      const res = await api.provisionSmsCapsules(
+        selectedExamId,
+        { only_offline_centres: smsOnlyOffline },
+        tok
+      );
+      setHwSecurity(res.hardware_security);
+      setBanner(
+        `Provisioned centre keys (K_c) and encrypted advance packages for ${res.provisioned_count} centres (${res.hardware_security.mode_label}).`
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to provision centre K_c vaults.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleIssueSmsCapsules = async () => {
+    if (!selectedExamId) return;
+    const tok = requireToken();
+    if (tok === null) return;
+    setBusy(true);
+    setError(null);
+    setBanner(null);
+    try {
+      const res = await api.issueSmsCapsules(
+        selectedExamId,
+        { only_offline_centres: smsOnlyOffline, valid_minutes: windowMinutes },
+        tok
+      );
+      setHwSecurity(res.hardware_security);
+      setSmsCapsules(res.capsules);
+      setBanner(
+        `Issued ${res.issued_count} compact (<=200B) SMS/QR release capsules after 3-of-5 trustee authorization check.`
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to issue SMS release capsules.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRetryCapsule = async (capsuleId: number) => {
+    const tok = requireToken();
+    if (tok === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api.retrySmsCapsule(capsuleId, tok);
+      setBanner(`Retried capsule ${updated.capsule_code} (attempt #${updated.attempt_count}).`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to retry SMS capsule delivery.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevokeCapsule = async (capsuleId: number, capsuleCode: string) => {
+    const tok = requireToken();
+    if (tok === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.revokeSmsCapsule(capsuleId, 'Operator emergency capsule revocation', tok);
+      setBanner(`Revoked SMS capsule ${capsuleCode}.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to revoke SMS capsule.');
     } finally {
       setBusy(false);
     }
@@ -1143,6 +1236,184 @@ export function ReleaseControlPage() {
               </TableCell>
             </TableRow>
           </TableFooter>
+        </Table>
+      </section>
+
+      {/* Offline SMS Release Capsules (<=200B, Zero-Internet Fallback + Demo Mode) */}
+      <section className="gp-card overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-border px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold text-foreground">
+                Offline SMS &amp; QR Release Capsules (&le;200 B)
+              </h2>
+              <StatusBadge
+                size="sm"
+                status={hwSecurity?.hardware_backed ? 'success' : 'pending'}
+                label={hwSecurity?.mode_label ?? 'Software Keystore (No TPM)'}
+              />
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Two-layer envelope (K_p wrapped under per-centre K_c, signed Ed25519). Zero external SMS API keys
+              required in Mock/Demo mode; QR fallback carries the identical binary payload.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
+              <input
+                type="checkbox"
+                checked={smsOnlyOffline}
+                onChange={(e) => setSmsOnlyOffline(e.target.checked)}
+                className="rounded border-border"
+              />
+              Offline centres only (20%)
+            </label>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || !selectedExamId}
+              onClick={() => void handleProvisionSmsCapsules()}
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              Provision Centre K_c
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy || !selectedExamId || activeRequest?.status !== 'authorized'}
+              onClick={() => void handleIssueSmsCapsules()}
+              title={
+                activeRequest?.status === 'authorized'
+                  ? 'Issue <=200B SMS capsules using verified 3-of-5 trustee quorum'
+                  : 'Requires an authorized 3-of-5 release request'
+              }
+            >
+              Issue SMS Capsules ({smsCapsules.length})
+            </Button>
+          </div>
+        </div>
+
+        <Table containerClassName="max-h-72 overflow-y-auto" className="text-xs">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Capsule / Centre</TableHead>
+              <TableHead>Size / Epoch</TableHead>
+              <TableHead>Provider</TableHead>
+              <TableHead>Delivery &amp; Ack</TableHead>
+              <TableHead className="text-right">Demo Inspect &amp; Controls</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {smsCapsules.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
+                  No SMS release capsules issued yet. Provision K_c vaults, authorize 3-of-5 release, and issue capsules.
+                </TableCell>
+              </TableRow>
+            ) : (
+              smsCapsules.slice(0, 50).map((cap) => (
+                <TableRow key={cap.id}>
+                  <TableCell>
+                    <div className="font-mono font-semibold text-foreground">{cap.capsule_code}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {cap.centre_code ?? `Centre #${cap.centre_id}`} · Paper #{cap.paper_id} v{cap.paper_version}
+                    </div>
+                  </TableCell>
+                  <TableCell className="font-mono tabular-nums text-muted-foreground">
+                    {cap.capsule_byte_length} B · Epoch #{cap.epoch}
+                    <div className="text-[10px]">
+                      {cap.sms_segments.length} SMS segment{cap.sms_segments.length === 1 ? '' : 's'}
+                    </div>
+                  </TableCell>
+                  <TableCell className="font-mono text-muted-foreground">
+                    {cap.provider_name}
+                    <div className="text-[10px]">{cap.recipient_phone ?? 'no-phone'}</div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-col gap-1">
+                      <StatusBadge
+                        size="sm"
+                        status={
+                          cap.delivery_status === 'revoked'
+                            ? 'failed'
+                            : cap.centre_acknowledged
+                              ? 'success'
+                              : cap.delivery_status === 'sent'
+                                ? 'in_progress'
+                                : 'pending'
+                        }
+                        label={
+                          cap.centre_acknowledged
+                            ? `ACK (${cap.ack_device_uid ?? 'agent'})`
+                            : `${cap.delivery_status.toUpperCase()} (#${cap.attempt_count})`
+                        }
+                      />
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-1.5">
+                      <Dialog>
+                        <DialogTrigger asChild>
+                          <Button size="sm" variant="outline">
+                            SMS / QR Demo
+                          </Button>
+                        </DialogTrigger>
+                        <DialogContent className="max-w-lg">
+                          <DialogHeader>
+                            <DialogTitle>Capsule {cap.capsule_code} ({cap.capsule_byte_length} B)</DialogTitle>
+                            <DialogDescription>
+                              Centre {cap.centre_code} · Epoch #{cap.epoch} · Valid until{' '}
+                              {new Date(cap.valid_until).toLocaleString()}
+                            </DialogDescription>
+                          </DialogHeader>
+                          <div className="space-y-3 text-xs">
+                            <div className="rounded-lg border border-border bg-muted/50 p-3">
+                              <div className="mb-1 font-semibold text-foreground">
+                                Multipart SMS Segments ({cap.sms_segments.length})
+                              </div>
+                              {cap.sms_segments.map((seg, idx) => (
+                                <pre
+                                  key={idx}
+                                  className="mt-1 break-all whitespace-pre-wrap rounded border border-border bg-background p-2 font-mono text-[10px] text-foreground"
+                                >
+                                  {seg}
+                                </pre>
+                              ))}
+                            </div>
+                            <div className="rounded-lg border border-border bg-muted/50 p-3">
+                              <div className="mb-1 font-semibold text-foreground">QR Fallback Payload</div>
+                              <pre className="break-all whitespace-pre-wrap rounded border border-border bg-background p-2 font-mono text-[10px] text-foreground">
+                                {cap.qr_payload}
+                              </pre>
+                            </div>
+                          </div>
+                        </DialogContent>
+                      </Dialog>
+                      {cap.delivery_status !== 'revoked' && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => void handleRetryCapsule(cap.id)}
+                          >
+                            Retry
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => void handleRevokeCapsule(cap.id, cap.capsule_code)}
+                          >
+                            Revoke
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
         </Table>
       </section>
 

@@ -135,6 +135,16 @@ class Settings(BaseSettings):
     sentinel_agent_rate_limit_per_min: int = 120
     sentinel_timestamp_skew_seconds: int = 300
 
+    # Stage 1 SMS Offline Release Provider Configuration (all credentials strictly via env)
+    sms_provider: str = Field(default="mock", validation_alias="GHOST_SMS_PROVIDER")
+    sms_segment_max_chars: int = 153
+    sms_reassembly_timeout_seconds: int = 900
+    twilio_account_sid: str | None = Field(default=None, validation_alias="TWILIO_ACCOUNT_SID")
+    twilio_auth_token: str | None = Field(default=None, validation_alias="TWILIO_AUTH_TOKEN")
+    twilio_from_number: str | None = Field(default=None, validation_alias="TWILIO_FROM_NUMBER")
+    msg91_auth_key: str | None = Field(default=None, validation_alias="MSG91_AUTH_KEY")
+    msg91_sender_id: str | None = Field(default=None, validation_alias="MSG91_SENDER_ID")
+
     @field_validator(
         "pg_data_dir",
         "signing_keys_dir",

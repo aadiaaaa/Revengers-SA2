@@ -18,6 +18,7 @@ import type {
   RegenerationJobDetail,
   RegenerationJobItem,
   SentinelEventListResponse,
+  SmsReleaseCapsuleItem,
 } from '../types/api';
 import type { InvigilatorSentinelAlert } from '../types/rbac';
 
@@ -432,6 +433,18 @@ export const centreApi = {
     portalFetch<RegenerationJobDetail>(`/centre/sentinel/regeneration/${jobId}/acknowledge`, {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+  listCapsules: (examId?: number) =>
+    portalFetch<{
+      centre_id: number;
+      centre_code: string;
+      exam_id?: number;
+      capsules: SmsReleaseCapsuleItem[];
+    }>(`/centre/capsules${examId ? `?exam_id=${examId}` : ''}`),
+  acknowledgeCapsule: (capsuleId: number, deviceUid?: string) =>
+    portalFetch<SmsReleaseCapsuleItem>(`/centre/capsules/${capsuleId}/acknowledge`, {
+      method: 'POST',
+      body: JSON.stringify({ device_uid: deviceUid ?? null }),
     }),
 };
 

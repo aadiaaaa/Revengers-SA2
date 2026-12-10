@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import math
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -702,3 +703,162 @@ def get_papers_lifecycle_summary(
         outbox_status=outbox.status if outbox else None,
         outbox_error=outbox.last_error if outbox else None,
     )
+
+
+class ProvisionCapsulesIn(BaseModel):
+    centre_ids: list[int] | None = None
+    only_offline_centres: bool = False
+
+
+class IssueCapsulesIn(BaseModel):
+    centre_ids: list[int] | None = None
+    only_offline_centres: bool = False
+    valid_minutes: int = Field(default=240, ge=5, le=1440)
+    provider_override: str | None = Field(default=None, max_length=32)
+
+
+class RetryCapsuleIn(BaseModel):
+    provider_override: str | None = Field(default=None, max_length=32)
+
+
+class RevokeCapsuleIn(BaseModel):
+    reason: str = Field(min_length=5, max_length=400)
+
+
+class AckCapsuleIn(BaseModel):
+    device_uid: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/{exam_id}/capsules/provision")
+def provision_sms_capsules_endpoint(
+    exam_id: int,
+    payload: ProvisionCapsulesIn,
+    _actor: str = Depends(require_admin_custodian),
+    db: Session = Depends(get_db),
+) -> dict:
+    from app.services.sms_capsule import (
+        CapsuleValidationError,
+        provision_centre_kc_and_advance_package,
+    )
+
+    try:
+        return provision_centre_kc_and_advance_package(
+            db,
+            exam_id=exam_id,
+            centre_ids=payload.centre_ids,
+            only_offline_centres=payload.only_offline_centres,
+        )
+    except CapsuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/{exam_id}/capsules")
+def issue_sms_capsules_endpoint(
+    exam_id: int,
+    payload: IssueCapsulesIn,
+    _actor: str = Depends(require_admin_custodian),
+    db: Session = Depends(get_db),
+) -> dict:
+    from app.services.sms_capsule import (
+        CapsuleValidationError,
+        get_hardware_security_status,
+        issue_sms_capsules_for_exam,
+    )
+
+    try:
+        capsules = issue_sms_capsules_for_exam(
+            db,
+            exam_id=exam_id,
+            centre_ids=payload.centre_ids,
+            only_offline_centres=payload.only_offline_centres,
+            valid_minutes=payload.valid_minutes,
+            provider_override=payload.provider_override,
+            actor_username=str(_actor),
+        )
+    except CapsuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return {
+        "exam_id": exam_id,
+        "issued_count": len(capsules),
+        "hardware_security": get_hardware_security_status(),
+        "capsules": capsules,
+    }
+
+
+@router.get("/{exam_id}/capsules")
+def list_sms_capsules_endpoint(
+    exam_id: int,
+    centre_id: int | None = Query(default=None),
+    _actor: str = Depends(require_admin_custodian),
+    db: Session = Depends(get_db),
+) -> dict:
+    from app.services.sms_capsule import get_hardware_security_status, list_sms_capsules
+
+    items = list_sms_capsules(db, exam_id=exam_id, centre_id=centre_id)
+    return {
+        "exam_id": exam_id,
+        "total": len(items),
+        "hardware_security": get_hardware_security_status(),
+        "capsules": items,
+    }
+
+
+@router.post("/capsules/{capsule_id}/retry")
+def retry_sms_capsule_endpoint(
+    capsule_id: int,
+    payload: RetryCapsuleIn,
+    _actor: str = Depends(require_admin_custodian),
+    db: Session = Depends(get_db),
+) -> dict:
+    from app.services.sms_capsule import CapsuleValidationError, retry_sms_capsule
+
+    try:
+        return retry_sms_capsule(
+            db,
+            capsule_id=capsule_id,
+            provider_override=payload.provider_override,
+            actor_username=str(_actor),
+        )
+    except CapsuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/capsules/{capsule_id}/revoke")
+def revoke_sms_capsule_endpoint(
+    capsule_id: int,
+    payload: RevokeCapsuleIn,
+    _actor: str = Depends(require_admin_custodian),
+    db: Session = Depends(get_db),
+) -> dict:
+    from app.services.sms_capsule import CapsuleValidationError, revoke_sms_capsule
+
+    try:
+        return revoke_sms_capsule(
+            db,
+            capsule_id=capsule_id,
+            reason=payload.reason,
+            actor_username=str(_actor),
+        )
+    except CapsuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/capsules/{capsule_id}/acknowledge")
+def acknowledge_sms_capsule_endpoint(
+    capsule_id: int,
+    payload: AckCapsuleIn,
+    _actor: str = Depends(require_admin_custodian),
+    db: Session = Depends(get_db),
+) -> dict:
+    from app.services.sms_capsule import CapsuleValidationError, acknowledge_sms_capsule
+
+    try:
+        return acknowledge_sms_capsule(
+            db,
+            capsule_id=capsule_id,
+            device_uid=payload.device_uid,
+            actor_username=str(_actor),
+        )
+    except CapsuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

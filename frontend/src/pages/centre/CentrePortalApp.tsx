@@ -41,6 +41,7 @@ import type {
   CentreSentinelStatusResponse,
   DatabaseHealthState,
   RegenerationJobItem,
+  SmsReleaseCapsuleItem,
 } from '../../types/api';
 import type { AuthenticatedUser, CentreOverview, CentrePaperFeedItem } from '../../types/rbac';
 
@@ -81,6 +82,7 @@ export function CentrePortalApp({
   const [audit, setAudit] = useState<any[]>([]);
   const [sentinelStatus, setSentinelStatus] = useState<CentreSentinelStatusResponse | null>(null);
   const [regenJobs, setRegenJobs] = useState<RegenerationJobItem[]>([]);
+  const [smsCapsules, setSmsCapsules] = useState<SmsReleaseCapsuleItem[]>([]);
   const [ackJob, setAckJob] = useState<RegenerationJobItem | null>(null);
   const [ackForm, setAckForm] = useState({
     device_uid: '',
@@ -104,7 +106,7 @@ export function CentrePortalApp({
   const [devForm, setDevForm] = useState({ device_code: '', device_type: 'proctor_terminal', hostname: '', ip_address: '10.10.1.50' });
 
   const loadAll = useCallback(async () => {
-    const [ov, inv, st, ex, se, dv, pk, cp, inc, au, snt, rgn] = await Promise.all([
+    const [ov, inv, st, ex, se, dv, pk, cp, inc, au, snt, rgn, capRes] = await Promise.all([
       centreApi.getOverview(),
       centreApi.listInvigilators(),
       centreApi.listStudents(),
@@ -117,6 +119,7 @@ export function CentrePortalApp({
       centreApi.listAudit(),
       centreApi.getSentinelStatus().catch(() => null),
       centreApi.listRegenerationJobs().catch(() => []),
+      centreApi.listCapsules().catch(() => ({ centre_id: 0, centre_code: '', capsules: [] })),
     ]);
     setOverview(ov);
     setInvigilators(inv);
@@ -130,6 +133,7 @@ export function CentrePortalApp({
     setAudit(au);
     setSentinelStatus(snt);
     setRegenJobs(rgn);
+    setSmsCapsules(capRes.capsules);
     if (!sessForm.exam_id && ex.length > 0) setSessForm((p) => ({ ...p, exam_id: String(ex[0].id) }));
     if (!assignForm.session_id && se.length > 0) setAssignForm((p) => ({ ...p, session_id: String(se[0].id) }));
     if (!assignForm.student_id && st.length > 0) setAssignForm((p) => ({ ...p, student_id: String(st[0].id) }));
@@ -647,6 +651,78 @@ export function CentrePortalApp({
                         </TableCell>
                       </TableRow>
                     ))}
+                  </TableBody>
+                </Table>
+              </div>
+
+              <div className="gp-card overflow-hidden">
+                <div className="border-b border-border bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground">
+                  Offline SMS &amp; QR Release Capsules ({smsCapsules.length})
+                </div>
+                <Table containerClassName="max-h-72 overflow-y-auto" className="text-xs">
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead>Capsule</TableHead>
+                      <TableHead>Paper / Epoch</TableHead>
+                      <TableHead>Size / Status</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {smsCapsules.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={4} className="px-4 py-5 text-center text-muted-foreground">
+                          No offline SMS release capsules issued to this centre yet.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      smsCapsules.map((cap) => (
+                        <TableRow key={cap.id}>
+                          <TableCell className="font-mono font-semibold text-foreground">
+                            {cap.capsule_code}
+                          </TableCell>
+                          <TableCell className="font-mono text-muted-foreground">
+                            Paper #{cap.paper_id} v{cap.paper_version} · Epoch #{cap.epoch}
+                          </TableCell>
+                          <TableCell>
+                            <StatusBadge
+                              size="sm"
+                              status={
+                                cap.delivery_status === 'revoked'
+                                  ? 'failed'
+                                  : cap.centre_acknowledged
+                                    ? 'success'
+                                    : 'pending'
+                              }
+                              label={
+                                cap.centre_acknowledged
+                                  ? `Ack (${cap.capsule_byte_length} B)`
+                                  : `${cap.delivery_status} (${cap.capsule_byte_length} B)`
+                              }
+                            />
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {!cap.centre_acknowledged && cap.delivery_status !== 'revoked' ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={async () => {
+                                  await centreApi.acknowledgeCapsule(cap.id, `${overview?.centre.code ?? 'CTR'}-AGENT`);
+                                  setMsg({ tone: 'pass', text: `Acknowledged SMS capsule ${cap.capsule_code}.` });
+                                  await loadAll();
+                                }}
+                              >
+                                Acknowledge Delivery
+                              </Button>
+                            ) : (
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                {cap.delivery_status === 'revoked' ? 'Revoked' : 'Acknowledged'}
+                              </span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
                   </TableBody>
                 </Table>
               </div>

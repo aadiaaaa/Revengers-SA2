@@ -99,6 +99,7 @@ class SentinelAgentService:
         self.device_code = device_code
         self.watch_paths = [Path(p).resolve() for p in watch_paths]
         self.buffer = LocalSentinelBuffer(state_dir)
+        self.buffer.set_meta("device_uid", device_uid)
         self.priv_pem, self.pub_pem, self.key_fingerprint = self.buffer.ensure_device_keypair()
         self.agent_version = agent_version
         self.service_identity = f"{getpass.getuser()}@{socket.gethostname()}"

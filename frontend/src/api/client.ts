@@ -26,7 +26,11 @@ import type {
   ForensicReportItem,
   ForensicsOverview,
   GenerationJob,
+  HardwareSecurityStatus,
   HealthStatus,
+  SmsCapsuleIssueResponse,
+  SmsCapsuleListResponse,
+  SmsReleaseCapsuleItem,
   LockdownOverview,
   MerkleProofSibling,
   PackageVerificationResult,
@@ -769,4 +773,61 @@ export const api = {
     a.remove();
     URL.revokeObjectURL(url);
   },
+
+  // Stage 1: SMS Offline Release Capsules (<=200B)
+  provisionSmsCapsules: (
+    examId: number,
+    body: { centre_ids?: number[]; only_offline_centres?: boolean },
+    adminToken?: string
+  ) =>
+    request<{
+      exam_id: number;
+      provisioned_count: number;
+      hardware_security: HardwareSecurityStatus;
+      results: Array<Record<string, unknown>>;
+    }>(`/release/${examId}/capsules/provision`, {
+      method: 'POST',
+      headers: adminHeader(adminToken),
+      body: JSON.stringify(body),
+    }),
+  issueSmsCapsules: (
+    examId: number,
+    body: {
+      centre_ids?: number[];
+      only_offline_centres?: boolean;
+      valid_minutes?: number;
+      provider_override?: string;
+    },
+    adminToken?: string
+  ) =>
+    request<SmsCapsuleIssueResponse>(`/release/${examId}/capsules`, {
+      method: 'POST',
+      headers: adminHeader(adminToken),
+      body: JSON.stringify(body),
+    }),
+  listSmsCapsules: (examId: number, adminToken?: string, centreId?: number) =>
+    request<SmsCapsuleListResponse>(
+      `/release/${examId}/capsules${centreId ? `?centre_id=${centreId}` : ''}`,
+      {
+        headers: adminHeader(adminToken),
+      }
+    ),
+  retrySmsCapsule: (capsuleId: number, adminToken?: string, providerOverride?: string) =>
+    request<SmsReleaseCapsuleItem>(`/release/capsules/${capsuleId}/retry`, {
+      method: 'POST',
+      headers: adminHeader(adminToken),
+      body: JSON.stringify({ provider_override: providerOverride ?? null }),
+    }),
+  revokeSmsCapsule: (capsuleId: number, reason: string, adminToken?: string) =>
+    request<SmsReleaseCapsuleItem>(`/release/capsules/${capsuleId}/revoke`, {
+      method: 'POST',
+      headers: adminHeader(adminToken),
+      body: JSON.stringify({ reason }),
+    }),
+  acknowledgeSmsCapsule: (capsuleId: number, deviceUid?: string, adminToken?: string) =>
+    request<SmsReleaseCapsuleItem>(`/release/capsules/${capsuleId}/acknowledge`, {
+      method: 'POST',
+      headers: adminHeader(adminToken),
+      body: JSON.stringify({ device_uid: deviceUid ?? null }),
+    }),
 };

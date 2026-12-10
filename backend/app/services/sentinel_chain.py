@@ -28,6 +28,7 @@ CANONICAL_EVENT_TYPES = frozenset(
         "monitoring_service_interruption_or_tampering",
         "repeated_auth_failure",
         "benign_system_activity",
+        "operational_unlock",
     }
 )
 

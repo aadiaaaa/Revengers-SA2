@@ -81,6 +81,32 @@ class LocalSentinelBuffer:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS capsule_unlock_state (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    highest_epoch INTEGER NOT NULL DEFAULT 0,
+                    last_trusted_time_ts INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO capsule_unlock_state(id, highest_epoch, last_trusted_time_ts, updated_at)
+                VALUES(1, 0, 0, ?)
+                """,
+                (utc_now().isoformat(timespec="microseconds"),),
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS consumed_capsules (
+                    capsule_sha256 TEXT PRIMARY KEY,
+                    epoch INTEGER NOT NULL,
+                    consumed_at TEXT NOT NULL
+                )
+                """
+            )
             conn.commit()
         _restrict_file_permissions(self.db_path)
 
@@ -335,3 +361,81 @@ class LocalSentinelBuffer:
             expected_seq += 1
 
         return True, None
+
+    def get_capsule_state(self) -> dict[str, int]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT highest_epoch, last_trusted_time_ts FROM capsule_unlock_state WHERE id=1"
+            ).fetchone()
+            if row is None:
+                return {"highest_epoch": 0, "last_trusted_time_ts": 0}
+            return {
+                "highest_epoch": int(row["highest_epoch"]),
+                "last_trusted_time_ts": int(row["last_trusted_time_ts"]),
+            }
+
+    def is_capsule_consumed(self, capsule_sha256: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM consumed_capsules WHERE capsule_sha256=?",
+                (capsule_sha256,),
+            ).fetchone()
+            return row is not None
+
+    def record_capsule_unlock(self, *, capsule_sha256: str, epoch: int, trusted_ts: int) -> None:
+        now_iso = utc_now().isoformat(timespec="microseconds")
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO consumed_capsules(capsule_sha256, epoch, consumed_at) VALUES(?, ?, ?)",
+                (capsule_sha256, int(epoch), now_iso),
+            )
+            conn.execute(
+                """
+                UPDATE capsule_unlock_state
+                SET highest_epoch = MAX(highest_epoch, ?),
+                    last_trusted_time_ts = MAX(last_trusted_time_ts, ?),
+                    updated_at = ?
+                WHERE id = 1
+                """,
+                (int(epoch), int(trusted_ts), now_iso),
+            )
+            conn.commit()
+
+    def record_event(
+        self,
+        *,
+        centre_id: int,
+        device_uid: str,
+        event_type: str,
+        severity: str,
+        actor_identity: str,
+        process_identity: str,
+        description: str,
+        file_path_redacted: str | None = None,
+        paper_id: int | None = None,
+        paper_version: int | None = None,
+        metadata: dict[str, Any] | None = None,
+        metadata_json: dict[str, Any] | None = None,
+        classification: str | None = None,
+        timestamp: datetime | None = None,
+        event_id: str | None = None,
+    ) -> dict[str, Any]:
+        merged_meta = dict(metadata_json if metadata_json is not None else (metadata or {}))
+        res = self.append_event(
+            centre_id=centre_id,
+            device_uid=device_uid,
+            event_type=event_type,
+            severity=severity,
+            actor_identity=actor_identity,
+            process_identity=process_identity,
+            description=description,
+            file_path_redacted=file_path_redacted,
+            paper_id=paper_id,
+            paper_version=paper_version,
+            metadata=merged_meta,
+            timestamp=timestamp,
+            event_id=event_id,
+        )
+        if classification:
+            res["classification"] = classification
+        return res

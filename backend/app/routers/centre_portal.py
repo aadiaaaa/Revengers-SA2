@@ -1120,3 +1120,67 @@ def acknowledge_own_centre_regeneration(
         actor_user=ctx.user,
         actor_username=ctx.user.username if ctx.user else centre.code,
     )
+
+
+class CentreCapsuleAckIn(BaseModel):
+    device_uid: str | None = Field(default=None, max_length=64)
+
+
+@router.get("/capsules")
+def list_own_centre_capsules(
+    exam_id: int | None = Query(default=None),
+    centre_id: int | None = Query(default=None),
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.sms_capsule import list_sms_capsules
+
+    centre = _assert_own_centre(db, ctx, centre_id)
+    target_exam_id = exam_id
+    if target_exam_id is None:
+        exam = db.scalar(select(Exam).order_by(Exam.id.asc()).limit(1))
+        if exam is None:
+            return {"centre_id": centre.id, "centre_code": centre.code, "capsules": []}
+        target_exam_id = exam.id
+    rows = list_sms_capsules(db, exam_id=target_exam_id, centre_id=centre.id)
+    return {"centre_id": centre.id, "centre_code": centre.code, "exam_id": target_exam_id, "capsules": rows}
+
+
+@router.post("/capsules/{capsule_id}/acknowledge")
+def acknowledge_own_centre_capsule(
+    capsule_id: int,
+    payload: CentreCapsuleAckIn,
+    centre_id: int | None = Query(default=None),
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.models import SmsReleaseCapsule
+    from app.services.sms_capsule import CapsuleValidationError, acknowledge_sms_capsule
+
+    centre = _assert_own_centre(db, ctx, centre_id)
+    cap = db.get(SmsReleaseCapsule, capsule_id)
+    if cap is None:
+        raise HTTPException(status_code=404, detail="SMS release capsule not found.")
+    if cap.centre_id != centre.id:
+        record_audit_log(
+            db,
+            action="centre_cross_tenant_capsule_ack_denied",
+            resource_type="sms_release_capsule",
+            resource_id=str(capsule_id),
+            actor_user=ctx.user,
+            actor_role="CENTRE_ADMIN",
+            centre_id=centre.id,
+            outcome="denied",
+        )
+        db.commit()
+        raise HTTPException(status_code=403, detail="Cross-centre capsule acknowledgement denied.")
+    try:
+        return acknowledge_sms_capsule(
+            db,
+            capsule_id=capsule_id,
+            device_uid=payload.device_uid,
+            actor_user=ctx.user,
+            actor_username=ctx.user.username if ctx.user else centre.code,
+        )
+    except CapsuleValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
