@@ -631,6 +631,10 @@ def get_assigned_exam(
         for pq, q in rows
     ]
 
+    from app.services.screen_watermark import issue_or_get_session_watermark
+
+    wm = issue_or_get_session_watermark(db, assignment=assign, paper=paper)
+
     return {
         "assignment_id": assign.id,
         "exam_code": exam.code,
@@ -650,6 +654,7 @@ def get_assigned_exam(
         "expired_at": None,
         "responses": responses,
         "questions": sanitized_questions,
+        "watermark": wm,
     }
 
 

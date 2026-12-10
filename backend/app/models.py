@@ -2301,3 +2301,71 @@ class QuestionExposureEvent(Base):
     actor_username: Mapped[str] = mapped_column(String(80), nullable=False, default="system")
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Stage 5: GHOST RADAR Leak Surveillance
+# ---------------------------------------------------------------------------
+class RadarSighting(Base):
+    __tablename__ = "radar_sightings"
+    __table_args__ = (
+        CheckConstraint(
+            "review_status IN ('queued', 'confirmed_leak', 'false_positive')",
+            name="ck_radar_review_status",
+        ),
+        UniqueConstraint("exam_id", "content_sha256", name="uq_radar_exam_content_hash"),
+        Index("ix_radar_exam_seen", "exam_id", "last_seen_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sighting_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    source_adapter: Mapped[str] = mapped_column(String(48), nullable=False)
+    source_channel: Mapped[str] = mapped_column(String(120), nullable=False, default="direct_submission")
+    source_url: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    is_mock_source: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    raw_excerpt: Mapped[str] = mapped_column(Text, nullable=False)
+    extraction_method: Mapped[str] = mapped_column(String(64), nullable=False, default="direct_text")
+    matched_question_ids_json: Mapped[list[int]] = mapped_column(JSONB, nullable=False, default=list)
+    candidate_centres_json: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    attribution_status: Mapped[str] = mapped_column(String(32), nullable=False, default="insufficient_questions")
+    confidence_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False, default="low")
+    review_status: Mapped[str] = mapped_column(String(24), nullable=False, default="queued")
+    sighting_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    incident_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("security_incidents.id", ondelete="SET NULL"), nullable=True
+    )
+    exposure_updated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    reviewed_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Stage 6: Per-Student Exam Screen Watermark
+# ---------------------------------------------------------------------------
+class WatermarkSessionToken(Base):
+    __tablename__ = "watermark_session_tokens"
+    __table_args__ = (
+        UniqueConstraint("assignment_id", "paper_version", name="uq_wm_assign_paper_ver"),
+        Index("ix_wm_tokens_exam_student", "exam_id", "student_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    token_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False)
+    student_id: Mapped[int] = mapped_column(Integer, ForeignKey("students.id", ondelete="CASCADE"), nullable=False)
+    assignment_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("examination_assignments.id", ondelete="CASCADE"), nullable=False
+    )
+    paper_id: Mapped[int] = mapped_column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    paper_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    seat_number: Mapped[str] = mapped_column(String(24), nullable=False, default="S-001")
+    payload_hex: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    hmac_tag_hex: Mapped[str] = mapped_column(String(16), nullable=False)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)

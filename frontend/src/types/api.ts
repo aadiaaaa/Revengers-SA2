@@ -1866,3 +1866,52 @@ export interface QuestionExposureEventItem {
   actor_username: string;
   created_at: string;
 }
+
+// --- Stage 5 & 6: GHOST RADAR & Screen Watermark ---
+export interface RadarSightingItem {
+  id: number;
+  sighting_code: string;
+  exam_id: number;
+  source_adapter: string;
+  source_channel: string;
+  source_url: string | null;
+  is_mock_source: boolean;
+  content_sha256: string;
+  raw_excerpt: string;
+  extraction_method: string;
+  matched_question_ids: number[];
+  candidate_centres: Array<Record<string, unknown>>;
+  attribution_status: string;
+  confidence_score: number;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  review_status: 'queued' | 'confirmed_leak' | 'false_positive';
+  sighting_count: number;
+  incident_id: number | null;
+  exposure_updated: boolean;
+  reviewed_by: string | null;
+  review_note: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  deduplicated?: boolean;
+}
+
+export interface WatermarkDecodeResult {
+  decoded: boolean;
+  reason?: string;
+  confidence?: number;
+  image_sha256?: string;
+  payload_hex?: string;
+  token_code?: string | null;
+  exam_id?: number;
+  exam_code?: string | null;
+  centre_id?: number;
+  centre_code?: string | null;
+  student_id?: number | null;
+  candidate_code?: string | null;
+  student_name?: string | null;
+  assignment_id?: number;
+  paper_id?: number | null;
+  paper_version?: number;
+  seat_number?: string | null;
+  forensic_evidence_code?: string | null;
+}

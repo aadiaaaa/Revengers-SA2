@@ -51,6 +51,8 @@ import type {
   QuestionExposureEventItem,
   QuestionExposureState,
   QuestionListResponse,
+  RadarSightingItem,
+  WatermarkDecodeResult,
   RegenerationJobDetail,
   RegenerationJobItem,
   RegenerationOverview,
@@ -923,4 +925,66 @@ export const api = {
         body: JSON.stringify(body),
       }
     ),
+
+  // Stage 5: GHOST RADAR Leak Surveillance
+  getRadarCapability: () =>
+    request<{ ocr_available: boolean; engine: string; note?: string }>('/radar/capability'),
+  listRadarSightings: (examId: number) =>
+    request<RadarSightingItem[]>(`/radar/exams/${examId}/sightings`),
+  scanMockRadarFeed: (examId: number, injectRealQuestionSample = false) =>
+    request<RadarSightingItem[]>(`/radar/exams/${examId}/scan-mock`, {
+      method: 'POST',
+      body: JSON.stringify({ inject_real_question_sample: injectRealQuestionSample }),
+    }),
+  submitRadarText: (
+    examId: number,
+    body: { text: string; source_channel?: string; source_url?: string }
+  ) =>
+    request<RadarSightingItem>(`/radar/exams/${examId}/submit-text`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  submitRadarUpload: async (examId: number, file: File): Promise<RadarSightingItem> => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const tok = getStoredAccessToken();
+    const res = await fetch(`${API_BASE}/radar/exams/${examId}/submit-upload`, {
+      method: 'POST',
+      headers: tok ? { Authorization: `Bearer ${tok}` } : {},
+      body: fd,
+    });
+    if (!res.ok) throw new ApiError(`RADAR upload failed (${res.status})`, res.status);
+    return (await res.json()) as RadarSightingItem;
+  },
+  reviewRadarSighting: (
+    sightingId: number,
+    decision: 'confirmed_leak' | 'false_positive',
+    note: string
+  ) =>
+    request<RadarSightingItem>(`/radar/sightings/${sightingId}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, note }),
+    }),
+
+  // Stage 6: Screen Watermark Decoder
+  decodeWatermarkUpload: async (file: File, attachCaseId?: number): Promise<WatermarkDecodeResult> => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const tok = getStoredAccessToken();
+    const res = await fetch(
+      `${API_BASE}/watermark/decode-upload${attachCaseId ? `?attach_case_id=${attachCaseId}` : ''}`,
+      {
+        method: 'POST',
+        headers: tok ? { Authorization: `Bearer ${tok}` } : {},
+        body: fd,
+      }
+    );
+    if (!res.ok) throw new ApiError(`Watermark decode failed (${res.status})`, res.status);
+    return (await res.json()) as WatermarkDecodeResult;
+  },
+  decodeWatermarkPayload: (payloadHex: string, attachCaseId?: number) =>
+    request<WatermarkDecodeResult>('/watermark/decode-payload', {
+      method: 'POST',
+      body: JSON.stringify({ payload_hex: payloadHex, attach_case_id: attachCaseId ?? null }),
+    }),
 };

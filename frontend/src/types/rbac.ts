@@ -325,6 +325,12 @@ export interface StudentExamPayload {
     marks: number;
     selected_option?: 'A' | 'B' | 'C' | 'D';
   }>;
+  watermark?: {
+    token_code: string;
+    payload_hex: string;
+    tile_grid: number[][];
+    issued_at: string;
+  };
 }
 
 export interface StudentPublishedResultItem {

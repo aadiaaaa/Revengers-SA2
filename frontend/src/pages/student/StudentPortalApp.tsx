@@ -12,6 +12,7 @@ import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { studentApi } from '../../api/authClient';
 import { StudentResultsView } from './StudentResultsView';
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog';
+import { WatermarkOverlay } from '../../components/WatermarkOverlay';
 import { StatusBadge, type StatusVariant } from '@/components/ui/status-badge';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import {
@@ -823,7 +824,8 @@ function StudentExamWorkspace({
   const isCurrentMarked = posKey ? markedForReview.has(posKey) : false;
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
+    <div className="relative flex min-h-screen flex-col bg-background text-foreground">
+      <WatermarkOverlay watermark={examData.watermark} />
       {/* Top Bar */}
       <header className="sticky top-0 z-20 border-b border-border bg-card">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-6">

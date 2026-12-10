@@ -82,6 +82,7 @@ const NAV_GROUPS = [
       { to: '/admin/forensics', label: 'Ghost Forensics', icon: FileSearch },
       { to: '/admin/traceability', label: 'Paper Traceability', icon: FileCheck2 },
       { to: '/admin/pulse', label: 'Ghost Pulse', icon: Activity },
+      { to: '/admin/radar', label: 'Radar & Watermark', icon: ShieldAlert },
       { to: '/admin/profile', label: 'Profile & Security', icon: UserCheck },
     ],
   },
