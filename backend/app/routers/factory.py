@@ -52,6 +52,7 @@ def _to_job_out(job: GenerationJob, exam: Exam | None, db: Session | None = None
         exam_title=exam.title if exam else "",
         status=job.status,
         seed=job.seed,
+        max_allowed_overlap=job.max_allowed_overlap,
         requested_papers=job.requested_papers,
         generated_papers=job.generated_papers,
         progress_pct=job.progress_pct,
@@ -81,6 +82,7 @@ def _run_generation_background(
     creator_username: str = "system-admin",
     bank_version: str = "QB-V1",
     auto_integrate: bool = True,
+    max_allowed_overlap: int | None = None,
 ) -> None:
     session_factory = get_session_factory()
     db = session_factory()
@@ -106,6 +108,7 @@ def _run_generation_background(
             created_by_user_id=created_by_user_id,
             creator_username=creator_username,
             bank_version=bank_version,
+            max_allowed_overlap=max_allowed_overlap,
         )
         if auto_integrate and completed_job.status == "completed":
             try:
@@ -143,10 +146,12 @@ def generate_papers(
     creator_user_id = auth.user.id if auth.user else None
     creator_username = auth.user.username if auth.user else "custodian-admin"
     paper_count = payload.paper_count or exam.target_centres
+    max_ov_cap = payload.max_allowed_overlap if payload.max_allowed_overlap is not None else exam.max_allowed_overlap
     job = GenerationJob(
         exam_id=exam.id,
         status="pending",
         seed=payload.seed,
+        max_allowed_overlap=max_ov_cap,
         requested_papers=paper_count,
         generated_papers=0,
         progress_pct=0.0,
@@ -166,6 +171,7 @@ def generate_papers(
             creator_username=creator_username,
             bank_version=payload.bank_version,
             auto_integrate=payload.auto_integrate,
+            max_allowed_overlap=max_ov_cap,
         )
         return _to_job_out(job, exam, db)
 
@@ -179,6 +185,7 @@ def generate_papers(
             created_by_user_id=creator_user_id,
             creator_username=creator_username,
             bank_version=payload.bank_version,
+            max_allowed_overlap=max_ov_cap,
         )
     except PaperGenerationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

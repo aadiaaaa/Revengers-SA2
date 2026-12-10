@@ -126,6 +126,7 @@ class Exam(Base):
     target_medium: Mapped[int] = mapped_column(Integer, nullable=False, default=45)
     target_hard: Mapped[int] = mapped_column(Integer, nullable=False, default=18)
     difficulty_tolerance: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_allowed_overlap: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="configured")
     active_job_id: Mapped[int | None] = mapped_column(
         Integer,
@@ -184,6 +185,7 @@ class GenerationJob(Base):
     exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
     seed: Mapped[int] = mapped_column(Integer, nullable=False, default=202601)
+    max_allowed_overlap: Mapped[int | None] = mapped_column(Integer, nullable=True)
     requested_papers: Mapped[int] = mapped_column(Integer, nullable=False)
     generated_papers: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     progress_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
@@ -2097,3 +2099,91 @@ class SmsReleaseCapsule(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
+
+
+# ---------------------------------------------------------------------------
+# Stage 2: Provable Paper Traceability & Pre-Committed Manifest Merkle Tree
+# ---------------------------------------------------------------------------
+class PaperManifestCommit(Base):
+    __tablename__ = "paper_manifest_commits"
+    __table_args__ = (
+        CheckConstraint("commit_version >= 1", name="ck_manifest_commit_ver_pos"),
+        CheckConstraint("leaf_count >= 1", name="ck_manifest_commit_leaf_pos"),
+        UniqueConstraint("exam_id", "commit_version", name="uq_manifest_commit_exam_ver"),
+        Index("ix_manifest_commits_exam", "exam_id", "commit_version"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    commit_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("generation_jobs.id", ondelete="CASCADE"), nullable=False)
+    commit_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    merkle_root: Mapped[str] = mapped_column(String(64), nullable=False)
+    leaf_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_pairwise_overlap: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    mean_pairwise_overlap: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    signing_key_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    signature_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    external_anchor_ref: Mapped[str] = mapped_column(String(260), nullable=False)
+    committed_by: Mapped[str] = mapped_column(String(120), nullable=False, default="system-custodian")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    leaves: Mapped[list["PaperManifestLeaf"]] = relationship(
+        "PaperManifestLeaf",
+        back_populates="commit",
+        order_by="PaperManifestLeaf.leaf_index",
+        cascade="all, delete-orphan",
+    )
+
+
+class PaperManifestLeaf(Base):
+    __tablename__ = "paper_manifest_leaves"
+    __table_args__ = (
+        UniqueConstraint("commit_id", "centre_id", name="uq_manifest_leaf_commit_centre"),
+        UniqueConstraint("commit_id", "leaf_index", name="uq_manifest_leaf_commit_idx"),
+        Index("ix_manifest_leaves_commit", "commit_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    commit_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("paper_manifest_commits.id", ondelete="CASCADE"), nullable=False
+    )
+    paper_id: Mapped[int] = mapped_column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    paper_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False)
+    leaf_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    leaf_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    question_set_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    package_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    ordered_question_ids_json: Mapped[list[int]] = mapped_column(JSONB, nullable=False, default=list)
+    manifest_record_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+
+    commit: Mapped[PaperManifestCommit] = relationship("PaperManifestCommit", back_populates="leaves")
+
+
+class LeakMatchReport(Base):
+    __tablename__ = "leak_match_reports"
+    __table_args__ = (
+        CheckConstraint(
+            "attribution_status IN ('unique_match', 'ambiguous_multiple', 'no_consistent_match', 'insufficient_questions')",
+            name="ck_leak_match_attr_status",
+        ),
+        Index("ix_leak_match_exam_created", "exam_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    report_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    commit_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("paper_manifest_commits.id", ondelete="SET NULL"), nullable=True
+    )
+    input_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="text")
+    raw_input_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    extracted_question_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    matched_question_ids_json: Mapped[list[int]] = mapped_column(JSONB, nullable=False, default=list)
+    unmatched_snippets_json: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    ranked_candidates_json: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    attribution_status: Mapped[str] = mapped_column(String(32), nullable=False, default="insufficient_questions")
+    merkle_proof_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by_username: Mapped[str] = mapped_column(String(80), nullable=False, default="custodian-admin")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)

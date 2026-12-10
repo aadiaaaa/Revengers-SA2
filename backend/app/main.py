@@ -40,6 +40,7 @@ from app.routers import (
     setters,
     student_portal,
     topics,
+    traceability,
     trustee,
 )
 from app.services.rbac_service import ensure_roles_and_permissions, seed_dev_rbac_accounts
@@ -113,6 +114,7 @@ app.include_router(release.router)
 app.include_router(results.router)
 app.include_router(sentinel.router)
 app.include_router(forensics.router)
+app.include_router(traceability.router)
 app.include_router(auth_router.router)
 app.include_router(admin_users.router)
 app.include_router(setter_portal.router)

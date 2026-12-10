@@ -22,6 +22,7 @@ import { OverviewPage } from './pages/OverviewPage';
 import { PackagesPage } from './pages/PackagesPage';
 import { PaperDetailPage } from './pages/PaperDetailPage';
 import { PapersExplorerPage } from './pages/PapersExplorerPage';
+import { PaperTraceabilityPage } from './pages/PaperTraceabilityPage';
 import { QuestionsPage } from './pages/QuestionsPage';
 import { RegistryPage } from './pages/RegistryPage';
 import { ReleaseControlPage } from './pages/ReleaseControlPage';
@@ -189,6 +190,7 @@ function AppRoutes() {
                 <Route path="results" element={<ResultsPage />} />
                 <Route path="sentinel" element={<SentinelPage />} />
                 <Route path="forensics" element={<ForensicsPage />} />
+                <Route path="traceability" element={<PaperTraceabilityPage />} />
                 <Route
                   path="profile"
                   element={

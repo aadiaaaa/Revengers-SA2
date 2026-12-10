@@ -26,7 +26,7 @@ ROLE_ALLOWED_API_PREFIXES: dict[str, tuple[str, ...]] = {
     "CENTRE_ADMIN": ("/api/centre", "/api/auth", "/api/health"),
     "INVIGILATOR": ("/api/invigilator", "/api/auth", "/api/health"),
     "STUDENT": ("/api/student", "/api/auth", "/api/health"),
-    "INVESTIGATOR": ("/api/forensics", "/api/auth", "/api/health"),
+    "INVESTIGATOR": ("/api/forensics", "/api/traceability", "/api/auth", "/api/health"),
 }
 
 

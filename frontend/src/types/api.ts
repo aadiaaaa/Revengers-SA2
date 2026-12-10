@@ -1647,3 +1647,109 @@ export interface SmsCapsuleIssueResponse {
   hardware_security: HardwareSecurityStatus;
   capsules: SmsReleaseCapsuleItem[];
 }
+
+// --- Stage 2: Provable Paper Traceability ---
+export interface ExamOverlapAnalysis {
+  exam_id: number;
+  exam_code: string;
+  job_id: number;
+  paper_count: number;
+  questions_per_paper: number;
+  configured_max_allowed_overlap: number | null;
+  total_pairs: number;
+  min_overlap: number;
+  max_overlap: number;
+  mean_overlap: number;
+  median_overlap: number;
+  p95_overlap: number;
+  std_overlap: number;
+  max_overlap_pct: number;
+  mean_overlap_pct: number;
+  histogram: Array<{ shared_questions: number; pair_count: number }>;
+  top_pairs: Array<{
+    paper_a_id: number;
+    paper_a_code: string;
+    centre_a_code: string;
+    paper_b_id: number;
+    paper_b_code: string;
+    centre_b_code: string;
+    shared_questions: number;
+    overlap_pct: number;
+  }>;
+  provable_uniqueness_k: number;
+  all_full_papers_unique: boolean;
+  high_overlap_pairs_count: number;
+  has_pre_exam_manifest_commit: boolean;
+  latest_commit_id: number | null;
+  latest_commit_code: string | null;
+  latest_merkle_root: string | null;
+}
+
+export interface PaperManifestCommitItem {
+  id: number;
+  commit_code: string;
+  exam_id: number;
+  job_id: number;
+  commit_version: number;
+  merkle_root: string;
+  leaf_count: number;
+  max_pairwise_overlap: number;
+  mean_pairwise_overlap: number;
+  signing_key_id: string;
+  external_anchor_ref?: string;
+  committed_by: string;
+  created_at: string;
+}
+
+export interface ManifestInclusionProofResult {
+  commit_id: number;
+  commit_code: string;
+  commit_version: number;
+  exam_id: number;
+  centre_id: number;
+  paper_id: number;
+  leaf_index: number;
+  leaf_hash: string;
+  recomputed_leaf_hash: string;
+  merkle_root: string;
+  siblings: Array<{ position: 'left' | 'right'; hash: string }>;
+  inclusion_verified: boolean;
+  external_anchor_exists: boolean;
+  external_signature_verified: boolean;
+}
+
+export interface LeakMatchCandidate {
+  centre_id: number;
+  centre_code: string;
+  centre_name: string;
+  paper_id: number;
+  paper_code: string;
+  paper_version: number;
+  matching_count: number;
+  total_leaked_matched: number;
+  contradiction_count: number;
+  consistent_subset: boolean;
+  matching_question_ids: number[];
+  contradictory_question_ids: number[];
+  manifest_leaf_hash: string | null;
+}
+
+export interface LeakMatchResult {
+  report_id: number;
+  report_code: string;
+  exam_id: number;
+  commit_id: number | null;
+  commit_code: string | null;
+  merkle_root: string | null;
+  extraction_method: string;
+  input_mode: string;
+  matched_question_ids: number[];
+  unmatched_snippets: string[];
+  attribution_status: 'unique_match' | 'ambiguous_multiple' | 'no_consistent_match' | 'insufficient_questions';
+  explanation: string;
+  merkle_proof_verified: boolean;
+  top_candidate_merkle_proof: ManifestInclusionProofResult | null;
+  consistent_candidate_count: number;
+  ranked_candidates: LeakMatchCandidate[];
+  created_at: string;
+}

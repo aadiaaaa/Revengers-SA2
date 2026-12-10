@@ -190,6 +190,7 @@ class ExamBase(BaseModel):
     target_medium: int = Field(default=45, ge=0)
     target_hard: int = Field(default=18, ge=0)
     difficulty_tolerance: int = Field(default=0, ge=0)
+    max_allowed_overlap: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def validate_totals(self) -> "ExamBase":
@@ -217,6 +218,7 @@ class ExamUpdate(BaseModel):
     target_medium: int | None = Field(default=None, ge=0)
     target_hard: int | None = Field(default=None, ge=0)
     difficulty_tolerance: int | None = Field(default=None, ge=0)
+    max_allowed_overlap: int | None = Field(default=None, ge=0)
 
 
 class ExamOut(ExamBase):
@@ -256,6 +258,7 @@ class GenerationRequest(BaseModel):
     run_async: bool = False
     auto_integrate: bool = True
     bank_version: str = Field(default="QB-V1", min_length=2, max_length=48)
+    max_allowed_overlap: int | None = Field(default=None, ge=0)
 
 
 class GenerationJobOut(BaseModel):
@@ -267,6 +270,7 @@ class GenerationJobOut(BaseModel):
     exam_title: str = ""
     status: str
     seed: int
+    max_allowed_overlap: int | None = None
     requested_papers: int
     generated_papers: int
     progress_pct: float

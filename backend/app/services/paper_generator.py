@@ -152,6 +152,7 @@ def generate_papers_for_job(
     created_by_user_id: int | None = None,
     creator_username: str = "system-admin",
     bank_version: str = "QB-V1",
+    max_allowed_overlap: int | None = None,
 ) -> GenerationJob:
     """
     Execute constraint-aware paper generation for `paper_count` centres and persist
@@ -160,7 +161,13 @@ def generate_papers_for_job(
     t0 = time.perf_counter()
     job.status = "running"
     job.started_at = datetime.now(timezone.utc)
-    job.progress_pct = 0.0
+    progress_pct = 0.0
+    effective_max_overlap = (
+        max_allowed_overlap
+        if max_allowed_overlap is not None
+        else (job.max_allowed_overlap if job.max_allowed_overlap is not None else exam.max_allowed_overlap)
+    )
+    job.progress_pct = progress_pct
     exam.status = "generating"
     db.flush()
 
@@ -284,6 +291,10 @@ def generate_papers_for_job(
                         overlap_weights = (paper_overlaps + 1.0) ** 2
                         overlap_penalties = overlap_weights @ m_prev[:, cands]
                         scores += overlap_penalties * W_OVERLAP
+                        if effective_max_overlap is not None:
+                            projected = paper_overlaps[:, None] + m_prev[:, cands]
+                            overflow = np.maximum(0.0, projected - float(effective_max_overlap)).sum(axis=0)
+                            scores += overflow * 10000.0
 
                     scores += rng.uniform(0.0, 0.05, size=len(cands)).astype(np.float32)
 
@@ -356,6 +367,61 @@ def generate_papers_for_job(
 
                 if not swapped:
                     break
+
+            # Enforce configurable pairwise overlap ceiling (<= t) if configured
+            if effective_max_overlap is not None and p_idx > 0 and paper_overlaps is not None and m_prev is not None:
+                for _ in range(60):
+                    curr_max_ov = int(paper_overlaps.max())
+                    if curr_max_ov <= effective_max_overlap:
+                        break
+                    hot_papers = np.where(paper_overlaps > effective_max_overlap)[0]
+                    best_swap: tuple[int, int, int, float] | None = None
+                    curr_excess = float(np.maximum(0.0, paper_overlaps - float(effective_max_overlap)).sum())
+                    for pos, q_out in enumerate(selected_indices):
+                        hot_hits = int(m_prev[hot_papers, q_out].sum())
+                        if hot_hits == 0:
+                            continue
+                        t_out = int(q_topic_idx[q_out])
+                        d_out = int(q_diff_idx[q_out])
+                        s_out = int(q_setter_idx[q_out])
+                        t_pool = topic_pools[t_out]
+                        in_mask = (
+                            (~selected_mask[t_pool])
+                            & (q_diff_idx[t_pool] == d_out)
+                            & ((q_setter_idx[t_pool] == s_out) | (setter_counts[q_setter_idx[t_pool]] < exam.max_per_setter))
+                        )
+                        in_cands = t_pool[in_mask]
+                        if len(in_cands) == 0:
+                            continue
+                        wo_overlaps = paper_overlaps - m_prev[:, q_out]
+                        cand_overlaps = wo_overlaps[:, None] + m_prev[:, in_cands]
+                        cand_excess = np.maximum(0.0, cand_overlaps - float(effective_max_overlap)).sum(axis=0)
+                        cand_max = cand_overlaps.max(axis=0)
+                        cand_u = job_usage[in_cands].astype(np.float32)
+                        combined_rank = cand_excess * 10000.0 + cand_max * 100.0 + cand_u
+                        b_idx = int(np.argmin(combined_rank))
+                        b_excess = float(cand_excess[b_idx])
+                        if b_excess < curr_excess - 1e-6:
+                            gain = curr_excess - b_excess
+                            if best_swap is None or gain > best_swap[3]:
+                                best_swap = (pos, q_out, int(in_cands[b_idx]), gain)
+                    if best_swap is None:
+                        break
+                    pos, q_out, q_in, _ = best_swap
+                    selected_mask[q_out] = False
+                    selected_mask[q_in] = True
+                    setter_counts[q_setter_idx[q_out]] -= 1
+                    setter_counts[q_setter_idx[q_in]] += 1
+                    selected_indices[pos] = q_in
+                    paper_overlaps = paper_overlaps - m_prev[:, q_out] + m_prev[:, q_in]
+
+                final_max_ov = int(paper_overlaps.max())
+                if final_max_ov > effective_max_overlap:
+                    raise PaperGenerationError(
+                        f"Pairwise overlap ceiling max_allowed_overlap={effective_max_overlap} cannot be satisfied "
+                        f"at paper {p_idx + 1} (lowest achievable max overlap={final_max_ov}) under hard topic, "
+                        f"difficulty, and max_per_setter={exam.max_per_setter} constraints."
+                    )
 
             # Enforce paper uniqueness via canonical sorted question ID hash
             selected_q_objs = [questions[i] for i in selected_indices]
@@ -630,6 +696,7 @@ def generate_papers_for_job(
             "std_overlap": round(std_ov, 3),
             "mean_overlap_pct": round((mean_ov / exam.total_questions) * 100.0, 2),
             "max_overlap_pct": round((max_ov / exam.total_questions) * 100.0, 2),
+            "configured_max_allowed_overlap": effective_max_overlap,
             "histogram": overlap_histogram,
             "top_pairs": top_pairs,
         }

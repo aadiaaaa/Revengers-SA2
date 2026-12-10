@@ -17,7 +17,11 @@ import type {
   EncryptedPackageDetail,
   EvaluateResultsResponse,
   Exam,
+  ExamOverlapAnalysis,
   ExportedCommitmentBundle,
+  LeakMatchResult,
+  ManifestInclusionProofResult,
+  PaperManifestCommitItem,
   ForensicAnnotationItem,
   ForensicCaseDetail,
   ForensicCaseItem,
@@ -830,4 +834,52 @@ export const api = {
       headers: adminHeader(adminToken),
       body: JSON.stringify({ device_uid: deviceUid ?? null }),
     }),
+
+  // Stage 2: Provable Paper Traceability
+  listTraceableExams: () =>
+    request<
+      Array<{
+        id: number;
+        code: string;
+        title: string;
+        total_questions: number;
+        max_allowed_overlap: number | null;
+        active_job_id: number | null;
+      }>
+    >('/traceability/exams'),
+  getExamOverlapStats: (examId: number, jobId?: number) =>
+    request<ExamOverlapAnalysis>(
+      `/traceability/exams/${examId}/overlap-stats${jobId ? `?job_id=${jobId}` : ''}`
+    ),
+  commitExamManifests: (examId: number, jobId?: number) =>
+    request<PaperManifestCommitItem>(`/traceability/exams/${examId}/commit-manifests`, {
+      method: 'POST',
+      body: JSON.stringify({ job_id: jobId ?? null }),
+    }),
+  listExamManifests: (examId: number) =>
+    request<PaperManifestCommitItem[]>(`/traceability/exams/${examId}/manifests`),
+  verifyManifestProof: (commitId: number, centreId: number) =>
+    request<ManifestInclusionProofResult>(`/traceability/manifests/${commitId}/proof/${centreId}`),
+  matchLeakText: (examId: number, body: { texts?: string[]; question_ids?: number[]; commit_id?: number }) =>
+    request<LeakMatchResult>(`/traceability/exams/${examId}/match-leak`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  matchLeakUpload: async (examId: number, file: File, commitId?: number): Promise<LeakMatchResult> => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const tok = getStoredAccessToken();
+    const res = await fetch(
+      `${API_BASE}/traceability/exams/${examId}/match-leak-upload${commitId ? `?commit_id=${commitId}` : ''}`,
+      {
+        method: 'POST',
+        headers: tok ? { Authorization: `Bearer ${tok}` } : {},
+        body: fd,
+      }
+    );
+    if (!res.ok) {
+      throw new ApiError(`Leak upload match failed (${res.status})`, res.status);
+    }
+    return (await res.json()) as LeakMatchResult;
+  },
 };
