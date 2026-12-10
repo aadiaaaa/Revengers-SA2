@@ -8,8 +8,9 @@ import {
   LogOut,
   ShieldAlert,
 } from 'lucide-react';
-import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { studentApi } from '../../api/authClient';
+import { StudentResultsView } from './StudentResultsView';
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog';
 import { StatusBadge, type StatusVariant } from '@/components/ui/status-badge';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
@@ -326,6 +327,17 @@ export function StudentPortalApp({
             />
           }
         />
+        <Route
+          path="results"
+          element={
+            <StudentResultsView
+              user={user}
+              dbState={dbState}
+              overview={overview}
+              onLogout={onLogout}
+            />
+          }
+        />
         <Route path="*" element={<Navigate to="/student/overview" replace />} />
       </Routes>
 
@@ -374,11 +386,27 @@ function StudentLandingPage({
     <div className="flex min-h-screen flex-col">
       <header className="border-b border-border bg-card">
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between px-6">
-          <div className="flex items-center gap-2.5">
-            <span className="h-2 w-2 rounded-full bg-primary" aria-hidden="true" />
-            <span className="text-sm font-semibold tracking-tight text-foreground">
-              Ghost Paper 2.0
-            </span>
+          <div className="flex items-center gap-6">
+            <div className="flex items-center gap-2.5">
+              <span className="h-2 w-2 rounded-full bg-primary" aria-hidden="true" />
+              <span className="text-sm font-semibold tracking-tight text-foreground">
+                Ghost Paper 2.0
+              </span>
+            </div>
+            <nav aria-label="Student Portal Navigation" className="flex items-center gap-1">
+              <Link
+                to="/student/overview"
+                className="rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-foreground"
+              >
+                Current Paper
+              </Link>
+              <Link
+                to="/student/results"
+                className="rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                My Results
+              </Link>
+            </nav>
           </div>
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             <span>{overview?.student.candidate_code ?? user.username}</span>

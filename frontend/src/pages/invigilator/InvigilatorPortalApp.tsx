@@ -26,7 +26,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import type { DatabaseHealthState } from '../../types/api';
-import type { AuthenticatedUser, InvigilatorOverview } from '../../types/rbac';
+import type { AuthenticatedUser, InvigilatorOverview, InvigilatorSentinelAlert } from '../../types/rbac';
 
 interface InvigilatorPortalAppProps {
   user: AuthenticatedUser;
@@ -53,6 +53,7 @@ export function InvigilatorPortalApp({
   const [sessions, setSessions] = useState<any[]>([]);
   const [students, setStudents] = useState<any[]>([]);
   const [incidents, setIncidents] = useState<any[]>([]);
+  const [sentinelAlerts, setSentinelAlerts] = useState<InvigilatorSentinelAlert[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
 
   const [incForm, setIncForm] = useState({
@@ -69,16 +70,18 @@ export function InvigilatorPortalApp({
   >(null);
 
   const loadAll = useCallback(async () => {
-    const [ov, se, st, inc] = await Promise.all([
+    const [ov, se, st, inc, sntAlerts] = await Promise.all([
       invigilatorApi.getOverview(),
       invigilatorApi.listSessions(),
       invigilatorApi.listStudents(),
       invigilatorApi.listIncidents(),
+      invigilatorApi.listSentinelAlerts().catch(() => []),
     ]);
     setOverview(ov);
     setSessions(se);
     setStudents(st);
     setIncidents(inc);
+    setSentinelAlerts(sntAlerts);
   }, []);
 
   useEffect(() => {
@@ -186,6 +189,49 @@ export function InvigilatorPortalApp({
                     />
                   ))}
                 </div>
+
+                {sentinelAlerts.length > 0 && (
+                  <div className="gp-card border-destructive/30 bg-destructive/5 p-5 space-y-3">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-destructive">
+                      <ShieldAlert className="h-4 w-4" />
+                      <span>Examination-Critical Security Alerts ({sentinelAlerts.length})</span>
+                    </div>
+                    <div className="space-y-2">
+                      {sentinelAlerts.map((al) => (
+                        <div
+                          key={al.incident_code}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/20 bg-background px-3.5 py-2.5 text-xs"
+                        >
+                          <div>
+                            <div className="font-mono font-semibold text-foreground">
+                              {al.incident_code}
+                              {al.paper_code
+                                ? ` · Paper #${al.affected_paper_id ?? ''} ${al.paper_code} (v${al.paper_version ?? 1})`
+                                : ''}
+                              {al.version_status ? ` · [${al.version_status.toUpperCase()}]` : ''}
+                            </div>
+                            <div className="text-muted-foreground">{al.alert_message}</div>
+                            {al.operational_instructions && (
+                              <div className="mt-1 font-medium text-destructive">
+                                Instruction: {al.operational_instructions}
+                              </div>
+                            )}
+                            {al.replacement_status && (
+                              <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                                Replacement: {al.replacement_status}
+                              </div>
+                            )}
+                          </div>
+                          <StatusBadge
+                            size="sm"
+                            status={al.severity === 'critical' ? 'failed' : 'pending'}
+                            label={al.severity.toUpperCase()}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )
           }

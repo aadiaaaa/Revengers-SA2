@@ -10,7 +10,7 @@ import numpy as np
 from sqlalchemy import insert, select, text
 from sqlalchemy.orm import Session
 
-from app.models import Centre, Exam, GenerationJob, Paper, PaperQuestion, Question, Setter, Topic
+from app.models import Centre, Exam, GenerationJob, Paper, PaperQuestion, PaperVersion, Question, Setter, Topic
 from app.services.validation import (
     compute_question_set_hash,
     validate_question_bank,
@@ -545,6 +545,22 @@ def generate_papers_for_job(
         inserted_paper_ids = list(
             db.scalars(insert(Paper).returning(Paper.id), paper_rows).all()
         )
+
+        # Initialize authoritative PaperVersion v1 rows ('prepared') alongside every generated paper
+        pv_rows = [
+            {
+                "paper_id": pid,
+                "exam_id": exam.id,
+                "centre_id": rec["centre"].id,
+                "version_number": 1,
+                "version_code": f"{rec['paper_code']}-V1",
+                "status": "prepared",
+                "is_current": True,
+            }
+            for pid, rec in zip(inserted_paper_ids, generated_records)
+        ]
+        if pv_rows:
+            db.execute(insert(PaperVersion).values(pv_rows))
 
         pq_rows: list[dict[str, Any]] = []
         for paper_id, rec in zip(inserted_paper_ids, generated_records):

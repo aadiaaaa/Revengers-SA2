@@ -325,3 +325,102 @@ export interface StudentExamPayload {
     selected_option?: 'A' | 'B' | 'C' | 'D';
   }>;
 }
+
+export interface StudentPublishedResultItem {
+  assignment_id: number;
+  exam_id: number;
+  exam_code: string;
+  exam_title: string;
+  session_code: string;
+  centre_code: string;
+  paper_code?: string | null;
+  submission_status: string;
+  submitted_at: string | null;
+  is_published: boolean;
+  publication_status: 'unpublished' | 'published';
+  availability_status: 'published' | 'pending_publication' | 'not_submitted';
+  availability_message?: string;
+  review_policy?: 'full_review' | 'scores_only';
+  published_at?: string | null;
+  marks_obtained?: number;
+  maximum_marks?: number;
+  percentage?: number;
+  total_questions?: number;
+  correct_count?: number;
+  incorrect_count?: number;
+  unanswered_count?: number;
+  evaluation_status?: string;
+}
+
+export interface StudentPublishedResultDetail {
+  assignment_id: number;
+  exam_code: string;
+  exam_title: string;
+  session_code: string;
+  centre_code: string;
+  centre_name: string;
+  paper_code: string | null;
+  candidate_code: string;
+  roll_number: string;
+  student_name: string;
+  seat_number: string;
+  is_published: boolean;
+  publication_status: 'published';
+  review_policy: 'full_review' | 'scores_only';
+  published_at: string | null;
+  submitted_at: string | null;
+  evaluated_at: string;
+  evaluation_status: string;
+  marks_obtained: number;
+  maximum_marks: number;
+  percentage: number;
+  total_questions: number;
+  correct_count: number;
+  incorrect_count: number;
+  unanswered_count: number;
+  topic_breakdown: Array<{
+    topic_id: number;
+    topic_code: string;
+    topic_name: string;
+    total_questions: number;
+    correct_count: number;
+    incorrect_count: number;
+    unanswered_count: number;
+    marks_obtained: number;
+    maximum_marks: number;
+    percentage: number;
+  }>;
+  question_breakdown: Array<{
+    position: number;
+    question_id: number;
+    question_code: string;
+    topic_code: string;
+    topic_name: string;
+    difficulty: string;
+    stem: string;
+    option_a: string;
+    option_b: string;
+    option_c: string;
+    option_d: string;
+    selected_option: 'A' | 'B' | 'C' | 'D' | null;
+    correct_option: 'A' | 'B' | 'C' | 'D';
+    marks_possible: number;
+    marks_awarded: number;
+    status: 'correct' | 'incorrect' | 'unanswered';
+  }>;
+}
+
+export interface InvigilatorSentinelAlert {
+  incident_code: string;
+  severity: 'high' | 'critical';
+  status: string;
+  affected_paper_id?: number | null;
+  paper_code: string | null;
+  paper_version: number | null;
+  version_status?: string | null;
+  containment_status?: string | null;
+  operational_instructions?: string | null;
+  replacement_status?: string | null;
+  alert_message: string;
+  last_seen_at: string;
+}

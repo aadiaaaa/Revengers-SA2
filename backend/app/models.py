@@ -160,6 +160,10 @@ class Centre(Base):
     x25519_public_key_b64: Mapped[str | None] = mapped_column(String(64), nullable=True)
     key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    quarantined: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    quarantine_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    quarantined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    quarantined_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
     papers: Mapped[list["Paper"]] = relationship("Paper", back_populates="centre")
@@ -206,6 +210,10 @@ class Paper(Base):
             "lifecycle_status IN ('GENERATED', 'MERKLE_REGISTERED', 'AWAITING_AUTHORIZATION', 'AUTHORIZED', 'RELEASED')",
             name="ck_papers_lifecycle_status",
         ),
+        CheckConstraint(
+            "version_status IN ('prepared', 'encrypted', 'released', 'active', 'flagged', 'revoked', 'superseded')",
+            name="ck_papers_version_status",
+        ),
         Index("ix_papers_exam_job", "exam_id", "job_id"),
         Index("ix_papers_centre", "centre_id"),
         Index("ix_papers_lifecycle_status", "exam_id", "lifecycle_status"),
@@ -230,6 +238,8 @@ class Paper(Base):
     validation_details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     bank_version: Mapped[str] = mapped_column(String(48), nullable=False, default="QB-V1")
     lifecycle_status: Mapped[str] = mapped_column(String(32), nullable=False, default="GENERATED")
+    current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    version_status: Mapped[str] = mapped_column(String(24), nullable=False, default="prepared")
     created_by_user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -1118,3 +1128,468 @@ class GenerationOutbox(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
+
+
+class ExamResultPublication(Base):
+    __tablename__ = "exam_result_publications"
+    __table_args__ = (
+        CheckConstraint(
+            "publication_status IN ('unpublished', 'published')",
+            name="ck_exam_result_pub_status",
+        ),
+        CheckConstraint(
+            "review_policy IN ('full_review', 'scores_only')",
+            name="ck_exam_result_review_policy",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    exam_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("exams.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    publication_status: Mapped[str] = mapped_column(String(24), nullable=False, default="unpublished")
+    review_policy: Mapped[str] = mapped_column(String(24), nullable=False, default="full_review")
+    published_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    published_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_correction_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_correction_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class StudentExamResult(Base):
+    __tablename__ = "student_exam_results"
+    __table_args__ = (
+        CheckConstraint(
+            "evaluation_status IN ('evaluated', 're_evaluated')",
+            name="ck_student_exam_result_status",
+        ),
+        Index("ix_student_exam_results_exam", "exam_id"),
+        Index("ix_student_exam_results_student", "student_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    assignment_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("examination_assignments.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    student_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("students.id", ondelete="CASCADE"), nullable=False
+    )
+    centre_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False
+    )
+    paper_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("papers.id", ondelete="SET NULL"), nullable=True
+    )
+    evaluation_status: Mapped[str] = mapped_column(String(24), nullable=False, default="evaluated")
+    marks_obtained: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    maximum_marks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    percentage: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    total_questions: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    correct_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    incorrect_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    unanswered_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    topic_breakdown_json: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    question_breakdown_json: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    evaluated_by_username: Mapped[str] = mapped_column(String(80), nullable=False, default="system-admin")
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    correction_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    corrected_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    corrected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class SecurityDevice(Base):
+    __tablename__ = "security_devices"
+    __table_args__ = (
+        CheckConstraint(
+            "registration_status IN ('active', 'suspended', 'revoked')",
+            name="ck_security_devices_reg_status",
+        ),
+        CheckConstraint(
+            "health_status IN ('healthy', 'degraded', 'offline', 'tampered', 'flagged')",
+            name="ck_security_devices_health",
+        ),
+        Index("ix_security_devices_centre", "centre_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_uid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, index=True)
+    centre_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False
+    )
+    centre_device_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("centre_devices.id", ondelete="SET NULL"), nullable=True
+    )
+    device_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    hostname: Mapped[str] = mapped_column(String(120), nullable=False)
+    os_platform: Mapped[str] = mapped_column(String(48), nullable=False, default="unknown")
+    agent_version: Mapped[str] = mapped_column(String(32), nullable=False, default="1.0.0")
+    service_identity: Mapped[str] = mapped_column(String(120), nullable=False, default="sentinel-agent")
+    public_key_pem: Mapped[str] = mapped_column(Text, nullable=False)
+    key_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    registration_status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
+    health_status: Mapped[str] = mapped_column(String(24), nullable=False, default="healthy")
+    flagged_for_investigation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    flag_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    quarantined: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    quarantine_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    quarantined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    quarantined_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_event_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_sequence_number: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    buffered_backlog_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    audit_capability_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class SecurityIncident(Base):
+    __tablename__ = "security_incidents"
+    __table_args__ = (
+        CheckConstraint(
+            "severity IN ('low', 'medium', 'high', 'critical')",
+            name="ck_security_incidents_severity",
+        ),
+        CheckConstraint(
+            "escalation_label IN ('warning_1', 'warning_2', 'critical_escalation', 'confirmed_compromise')",
+            name="ck_security_incidents_escalation_label",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'investigating', 'contained', 'resolved', 'false_positive')",
+            name="ck_security_incidents_status",
+        ),
+        Index("ix_security_incidents_centre_status", "centre_id", "status"),
+        Index("ix_security_incidents_severity_created", "severity", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    incident_uid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, index=True)
+    incident_code: Mapped[str] = mapped_column(String(48), unique=True, nullable=False)
+    centre_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False
+    )
+    device_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("security_devices.id", ondelete="SET NULL"), nullable=True
+    )
+    paper_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("papers.id", ondelete="SET NULL"), nullable=True
+    )
+    paper_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    exam_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("exams.id", ondelete="SET NULL"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(String(64), nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False, default="medium")
+    escalation_level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    escalation_label: Mapped[str] = mapped_column(String(48), nullable=False, default="warning_1")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="open")
+    event_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    flagged_centre: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    confirmed_compromise: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    assigned_to_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    investigation_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    escalated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class SecurityEvent(Base):
+    __tablename__ = "security_events"
+    __table_args__ = (
+        CheckConstraint(
+            "severity IN ('info', 'low', 'medium', 'high', 'critical')",
+            name="ck_security_events_severity",
+        ),
+        CheckConstraint(
+            "classification IN ('suspicious', 'confirmed_compromise', 'benign_system', 'operational')",
+            name="ck_security_events_classification",
+        ),
+        CheckConstraint(
+            "escalation_stage IN ('none', 'warning_1', 'warning_2', 'critical_escalation', 'confirmed_compromise')",
+            name="ck_security_events_escalation_stage",
+        ),
+        CheckConstraint(
+            "synchronization_status IN ('synced', 'buffered_reconciled', 'verified')",
+            name="ck_security_events_sync_status",
+        ),
+        UniqueConstraint("device_id", "sequence_number", name="uq_security_events_device_seq"),
+        Index("ix_security_events_centre_ts", "centre_id", "timestamp"),
+        Index("ix_security_events_device_ts", "device_id", "timestamp"),
+        Index("ix_security_events_severity_ts", "severity", "timestamp"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, index=True)
+    centre_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False
+    )
+    device_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("security_devices.id", ondelete="CASCADE"), nullable=False
+    )
+    incident_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("security_incidents.id", ondelete="SET NULL"), nullable=True
+    )
+    paper_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("papers.id", ondelete="SET NULL"), nullable=True
+    )
+    paper_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    exam_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("exams.id", ondelete="SET NULL"), nullable=True
+    )
+    sequence_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False, default="medium")
+    classification: Mapped[str] = mapped_column(String(32), nullable=False, default="suspicious")
+    escalation_stage: Mapped[str] = mapped_column(String(32), nullable=False, default="none")
+    actor_identity: Mapped[str] = mapped_column(String(120), nullable=False, default="unknown")
+    process_identity: Mapped[str] = mapped_column(String(200), nullable=False, default="unknown")
+    file_path_redacted: Mapped[str | None] = mapped_column(String(260), nullable=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    evidence_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    previous_event_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    chain_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    synchronization_status: Mapped[str] = mapped_column(String(24), nullable=False, default="synced")
+    sync_batch_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class SecurityIncidentAction(Base):
+    __tablename__ = "security_incident_actions"
+    __table_args__ = (
+        Index("ix_security_incident_actions_inc", "incident_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    incident_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("security_incidents.id", ondelete="CASCADE"), nullable=False
+    )
+    actor_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_username: Mapped[str] = mapped_column(String(80), nullable=False)
+    action_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    from_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    to_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    note: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class SecurityEventSync(Base):
+    __tablename__ = "security_event_syncs"
+    __table_args__ = (
+        Index("ix_security_event_syncs_device_ts", "device_id", "synced_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sync_batch_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    centre_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False
+    )
+    device_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("security_devices.id", ondelete="CASCADE"), nullable=False
+    )
+    submitted_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    accepted_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    duplicate_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rejected_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    chain_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    sync_status: Mapped[str] = mapped_column(String(24), nullable=False, default="completed")
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class SecurityAgentNonce(Base):
+    __tablename__ = "security_agent_nonces"
+    __table_args__ = (
+        UniqueConstraint("device_id", "nonce", name="uq_security_agent_nonce"),
+        Index("ix_security_agent_nonces_expires", "expires_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("security_devices.id", ondelete="CASCADE"), nullable=False
+    )
+    nonce: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class PaperVersion(Base):
+    __tablename__ = "paper_versions"
+    __table_args__ = (
+        UniqueConstraint("paper_id", "version_number", name="uq_paper_versions_paper_num"),
+        CheckConstraint("version_number >= 1", name="ck_paper_versions_num_pos"),
+        CheckConstraint(
+            "status IN ('prepared', 'encrypted', 'released', 'active', 'flagged', 'revoked', 'superseded')",
+            name="ck_paper_versions_status",
+        ),
+        Index("ix_paper_versions_exam_centre", "exam_id", "centre_id"),
+        Index("ix_paper_versions_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    paper_id: Mapped[int] = mapped_column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False)
+    package_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("encrypted_packages.id", ondelete="SET NULL"), nullable=True
+    )
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    version_code: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="prepared")
+    is_current: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    forensic_package_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    prepared_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    encrypted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    flagged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revocation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    revoked_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    revoked_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class ContainmentRequest(Base):
+    __tablename__ = "containment_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending_approval', 'approved', 'rejected', 'executed')",
+            name="ck_containment_requests_status",
+        ),
+        CheckConstraint(
+            "trigger_classification IN ('confirmed_compromise', 'manual_super_admin_escalation', 'forensic_review')",
+            name="ck_containment_requests_trigger",
+        ),
+        Index("ix_containment_requests_centre_status", "centre_id", "status"),
+        Index("ix_containment_requests_paper", "paper_id", "paper_version"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    request_uid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, index=True)
+    request_code: Mapped[str] = mapped_column(String(48), unique=True, nullable=False, index=True)
+    incident_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("security_incidents.id", ondelete="SET NULL"), nullable=True
+    )
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False)
+    device_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("security_devices.id", ondelete="SET NULL"), nullable=True
+    )
+    exam_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("exams.id", ondelete="SET NULL"), nullable=True)
+    paper_id: Mapped[int] = mapped_column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    paper_version_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("paper_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    paper_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    trigger_classification: Mapped[str] = mapped_column(
+        String(48), nullable=False, default="confirmed_compromise"
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending_approval")
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_event_ids_json: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    evidence_hashes_json: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    quarantine_device_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    quarantine_centre_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    initiated_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    initiated_by_username: Mapped[str] = mapped_column(String(80), nullable=False, default="ghost-sentinel-engine")
+    approved_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    approval_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rejected_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class ContainmentAction(Base):
+    __tablename__ = "containment_actions"
+    __table_args__ = (
+        Index("ix_containment_actions_req_ts", "containment_request_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    containment_request_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("containment_requests.id", ondelete="CASCADE"), nullable=False
+    )
+    actor_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_username: Mapped[str] = mapped_column(String(80), nullable=False)
+    action_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False)
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class QuarantineRecord(Base):
+    __tablename__ = "quarantine_records"
+    __table_args__ = (
+        CheckConstraint("scope IN ('device', 'centre', 'paper_version')", name="ck_quarantine_records_scope"),
+        CheckConstraint("status IN ('active', 'released')", name="ck_quarantine_records_status"),
+        Index("ix_quarantine_records_centre_status", "centre_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    quarantine_code: Mapped[str] = mapped_column(String(48), unique=True, nullable=False, index=True)
+    scope: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False)
+    device_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("security_devices.id", ondelete="SET NULL"), nullable=True
+    )
+    paper_version_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("paper_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    containment_request_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("containment_requests.id", ondelete="SET NULL"), nullable=True
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    quarantined_by_username: Mapped[str] = mapped_column(String(80), nullable=False)
+    quarantined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    released_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    released_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    release_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

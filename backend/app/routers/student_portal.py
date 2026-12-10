@@ -22,6 +22,10 @@ from app.models import (
     ReleaseRequest,
 )
 from app.services.rbac_service import record_audit_log
+from app.services.results_service import (
+    get_student_published_result_detail,
+    list_student_published_results,
+)
 
 router = APIRouter(prefix="/api/student", tags=["student-portal"])
 
@@ -192,33 +196,49 @@ def _resolve_state(
             "now": now_dt,
         }
 
-    # Verify cryptographic release authorization & non-revoked release request
+    # Verify cryptographic release authorization & authoritative paper version containment boundary
+    from app.services.lockdown_service import evaluate_paper_submission_boundary
+
     release_valid = (
         paper is not None
         and paper.lifecycle_status in ("AUTHORIZED", "RELEASED")
         and (rel_req is None or rel_req.status == "authorized")
     )
+    version_ok, lockdown_reason, lockdown_pv = evaluate_paper_submission_boundary(
+        db,
+        centre=centre,
+        paper=paper,
+    )
+    lockdown_blocked = release_valid and not version_ok
+    if lockdown_blocked:
+        release_valid = False
 
     if assign.submission_status == "in_progress" and assign.started_at is not None:
         if not release_valid:
-            # Emergency revocation blocks ongoing access
+            # Emergency revocation / Lockdown containment blocks ongoing access
             return {
                 "exam_state": "AWAITING_AUTHORIZATION",
                 "paper": paper,
+                "paper_version": lockdown_pv,
                 "release_request": rel_req,
                 "effective_start": effective_start,
                 "remaining_seconds": 0,
                 "can_start": False,
+                "lockdown_blocked": lockdown_blocked,
+                "lockdown_reason": lockdown_reason,
                 "now": now_dt,
             }
         rem_sec = max(0, int((attempt_deadline - now_dt).total_seconds())) if attempt_deadline else 0
         return {
             "exam_state": "IN_PROGRESS",
             "paper": paper,
+            "paper_version": lockdown_pv,
             "release_request": rel_req,
             "effective_start": effective_start,
             "remaining_seconds": rem_sec,
             "can_start": False,
+            "lockdown_blocked": False,
+            "lockdown_reason": None,
             "now": now_dt,
         }
 
@@ -235,10 +255,13 @@ def _resolve_state(
     return {
         "exam_state": state,
         "paper": paper,
+        "paper_version": lockdown_pv,
         "release_request": rel_req,
         "effective_start": effective_start,
         "remaining_seconds": None,
         "can_start": state == "READY",
+        "lockdown_blocked": lockdown_blocked,
+        "lockdown_reason": lockdown_reason,
         "now": now_dt,
     }
 
@@ -392,6 +415,24 @@ def start_student_exam(
         )
 
     if exam_state != "READY":
+        if info.get("lockdown_blocked"):
+            from app.services.lockdown_service import record_lockdown_rejection_audit
+
+            record_lockdown_rejection_audit(
+                db,
+                action="lockdown_blocked_student_start",
+                centre=centre,
+                paper=info["paper"],
+                pv=info.get("paper_version"),
+                actor_user=ctx.user,
+                reason=str(info.get("lockdown_reason") or "Paper version under containment."),
+                resource_type="examination_assignment",
+                resource_id=assign.id,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(info.get("lockdown_reason") or "Paper version is contained and cannot start."),
+            )
         record_audit_log(
             db,
             action="student_unready_start_blocked",
@@ -490,6 +531,24 @@ def get_assigned_exam(
     now_dt: datetime = info["now"]
 
     if exam_state in ("ASSIGNED", "AWAITING_AUTHORIZATION", "AUTHORIZED"):
+        if info.get("lockdown_blocked"):
+            from app.services.lockdown_service import record_lockdown_rejection_audit
+
+            record_lockdown_rejection_audit(
+                db,
+                action="lockdown_blocked_student_paper_fetch",
+                centre=centre,
+                paper=info["paper"],
+                pv=info.get("paper_version"),
+                actor_user=ctx.user,
+                reason=str(info.get("lockdown_reason") or "Paper version under containment."),
+                resource_type="examination_assignment",
+                resource_id=assign.id,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(info.get("lockdown_reason") or "Paper version is contained and inaccessible."),
+            )
         record_audit_log(
             db,
             action="student_unreleased_exam_blocked",
@@ -609,6 +668,24 @@ def save_student_answers(
             detail=f"Examination is {exam_state.lower()} and answers are locked.",
         )
     if exam_state != "IN_PROGRESS":
+        if info.get("lockdown_blocked"):
+            from app.services.lockdown_service import record_lockdown_rejection_audit
+
+            record_lockdown_rejection_audit(
+                db,
+                action="lockdown_blocked_student_save",
+                centre=centre,
+                paper=info["paper"],
+                pv=info.get("paper_version"),
+                actor_user=ctx.user,
+                reason=str(info.get("lockdown_reason") or "Paper version under containment."),
+                resource_type="examination_assignment",
+                resource_id=assign.id,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(info.get("lockdown_reason") or "Cannot save answers: paper version is contained."),
+            )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Examination must be started before saving answers (current status: {exam_state}).",
@@ -647,6 +724,24 @@ def submit_student_exam(
             detail=f"Examination is already {exam_state.lower()} and locked.",
         )
     if exam_state != "IN_PROGRESS":
+        if info.get("lockdown_blocked"):
+            from app.services.lockdown_service import record_lockdown_rejection_audit
+
+            record_lockdown_rejection_audit(
+                db,
+                action="lockdown_blocked_student_submission",
+                centre=centre,
+                paper=info["paper"],
+                pv=info.get("paper_version"),
+                actor_user=ctx.user,
+                reason=str(info.get("lockdown_reason") or "Paper version under containment."),
+                resource_type="examination_assignment",
+                resource_id=assign.id,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(info.get("lockdown_reason") or "Submission blocked: paper version is revoked, superseded, or contained."),
+            )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Examination must be started before submitting (current status: {exam_state}).",
@@ -680,3 +775,27 @@ def submit_student_exam(
         "answered_count": len(merged),
         "submitted_at": now.isoformat(),
     }
+
+
+@router.get("/results")
+def list_my_published_results(
+    ctx: AuthContext = Depends(require_student_ctx),
+    db: Session = Depends(get_db),
+):
+    assert ctx.student is not None
+    return list_student_published_results(db, student_id=ctx.student.id)
+
+
+@router.get("/results/{assignment_id}")
+def get_my_published_result_detail(
+    assignment_id: int,
+    ctx: AuthContext = Depends(require_student_ctx),
+    db: Session = Depends(get_db),
+):
+    assert ctx.student is not None
+    return get_student_published_result_detail(
+        db,
+        student=ctx.student,
+        actor_user=ctx.user,
+        assignment_id=assignment_id,
+    )

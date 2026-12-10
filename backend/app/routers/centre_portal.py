@@ -31,6 +31,7 @@ from app.models import (
 from app.schemas import CentrePaperFeedItemOut
 from app.services.centre_unlock import get_offline_vault_status
 from app.services.package_builder import verify_package_by_id
+from app.services.sentinel_service import get_centre_sentinel_status, list_security_events
 from app.services.rbac_service import (
     ensure_roles_and_permissions,
     hash_password,
@@ -615,6 +616,38 @@ def create_centre_session(
         .order_by(Paper.id.desc())
         .limit(1)
     )
+    from app.services.lockdown_service import ensure_paper_version_record, record_lockdown_rejection_audit
+
+    if centre.quarantined:
+        reason = f"Centre {centre.code} is quarantined under Ghost Lockdown and cannot start new sessions."
+        record_lockdown_rejection_audit(
+            db,
+            action="lockdown_blocked_centre_session",
+            centre=centre,
+            paper=paper,
+            pv=None,
+            actor_user=ctx.user,
+            reason=reason,
+            resource_type="centre",
+            resource_id=centre.code,
+        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=reason)
+
+    if paper is not None:
+        pv = ensure_paper_version_record(db, paper, version_number=paper.current_version or 1)
+        if pv.status in ("flagged", "revoked", "superseded"):
+            reason = f"Paper version {pv.version_code} is '{pv.status}' and cannot start a new examination session."
+            record_lockdown_rejection_audit(
+                db,
+                action="lockdown_blocked_centre_session",
+                centre=centre,
+                paper=paper,
+                pv=pv,
+                actor_user=ctx.user,
+                reason=reason,
+            )
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=reason)
+
     now = datetime.now(timezone.utc)
     sess = ExamSession(
         session_code=f"SESS-{centre.code}-{secrets.token_hex(2).upper()}",
@@ -664,6 +697,38 @@ def assign_student_to_session(
         raise HTTPException(status_code=404, detail="Session not found.")
     if sess.centre_id != centre.id:
         raise HTTPException(status_code=403, detail="Session belongs to another centre.")
+    from app.services.lockdown_service import ensure_paper_version_record, record_lockdown_rejection_audit
+
+    if centre.quarantined or sess.status == "locked":
+        reason = f"Session {sess.session_code} is locked or centre {centre.code} is under Ghost Lockdown quarantine."
+        record_lockdown_rejection_audit(
+            db,
+            action="lockdown_blocked_session_assignment",
+            centre=centre,
+            paper=db.get(Paper, sess.paper_id) if sess.paper_id else None,
+            pv=None,
+            actor_user=ctx.user,
+            reason=reason,
+            resource_type="exam_session",
+            resource_id=sess.session_code,
+        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=reason)
+    if sess.paper_id is not None:
+        sess_paper = db.get(Paper, sess.paper_id)
+        if sess_paper is not None:
+            pv = ensure_paper_version_record(db, sess_paper, version_number=sess_paper.current_version or 1)
+            if pv.status in ("flagged", "revoked", "superseded"):
+                reason = f"Paper version {pv.version_code} is '{pv.status}' and cannot accept new candidate assignments."
+                record_lockdown_rejection_audit(
+                    db,
+                    action="lockdown_blocked_session_assignment",
+                    centre=centre,
+                    paper=sess_paper,
+                    pv=pv,
+                    actor_user=ctx.user,
+                    reason=reason,
+                )
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=reason)
     stu = db.get(Student, payload.student_id)
     if stu is None:
         raise HTTPException(status_code=404, detail="Student not found.")
@@ -958,3 +1023,32 @@ def list_centre_audit_logs(
         }
         for lg in logs
     ]
+
+
+@router.get("/sentinel/status")
+def get_own_centre_sentinel_status(
+    centre_id: int | None = Query(default=None),
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    centre = _assert_own_centre(db, ctx, centre_id)
+    return get_centre_sentinel_status(db, centre_id=centre.id)
+
+
+@router.get("/sentinel/events")
+def list_own_centre_sentinel_events(
+    centre_id: int | None = Query(default=None),
+    severity: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    centre = _assert_own_centre(db, ctx, centre_id)
+    return list_security_events(
+        db,
+        centre_id=centre.id,
+        severity=severity,
+        page=page,
+        page_size=page_size,
+    )

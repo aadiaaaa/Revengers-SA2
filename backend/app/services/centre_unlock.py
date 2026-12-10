@@ -226,7 +226,13 @@ def prestage_offline_centres(
         env = envelopes.get(c.id)
         if lf is None or paper is None or env is None:
             continue
+        from app.services.lockdown_service import ensure_paper_version_record
+
         pkg = pkgs[lf.package_id]
+        pv = ensure_paper_version_record(db, paper, package=pkg, version_number=pkg.package_version)
+        if c.quarantined or pv.status in ("flagged", "revoked", "superseded"):
+            continue
+        ensure_paper_version_record(db, paper, package=pkg, target_status="released", version_number=pkg.package_version)
         raw_pkg_bytes = store.get_package(pkg.storage_key)
         pkg_envelope = json.loads(raw_pkg_bytes.decode("utf-8"))
         proof = build_inclusion_proof(
@@ -656,7 +662,9 @@ def unlock_online_centre(
         if leaf is None or leaf.package_id != parsed.package_id:
             raise CentreUnlockError("Committed Merkle assignment does not match token package.")
 
-        # Verify encrypted package
+        if centre.quarantined:
+            raise CentreUnlockError(f"Centre {centre.code} is under Ghost Lockdown quarantine.")
+
         pkg = db.get(EncryptedPackage, leaf.package_id)
         paper = db.get(Paper, leaf.paper_id)
         env = db.scalar(
@@ -667,6 +675,14 @@ def unlock_online_centre(
         )
         if pkg is None or paper is None or env is None:
             raise CentreUnlockError("Encrypted package or wrapped key envelope missing.")
+
+        from app.services.lockdown_service import ensure_paper_version_record
+
+        pv = ensure_paper_version_record(db, paper, package=pkg, version_number=pkg.package_version)
+        if pv.status in ("flagged", "revoked", "superseded"):
+            raise CentreUnlockError(
+                f"Paper version {pv.version_code} is '{pv.status}' under Ghost Lockdown containment and cannot be unlocked or replayed."
+            )
 
         raw_pkg_bytes = store.get_package(pkg.storage_key)
         _, manifest_pub = kp.get_public_verification_key(pkg.signing_key_id)

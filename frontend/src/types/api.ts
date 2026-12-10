@@ -774,3 +774,496 @@ export interface PaperLifecycleSummary {
   outbox_status: string | null;
   outbox_error: string | null;
 }
+
+// --- Examination Results & Performance Reports (Super Admin) ---
+export type ResultEvaluationStatus = 'not_submitted' | 'pending' | 'evaluated' | 're_evaluated';
+export type ResultPublicationStatus = 'unpublished' | 'published';
+export type ResultReviewPolicy = 'full_review' | 'scores_only';
+
+export interface ResultsExamSummary {
+  id: number;
+  code: string;
+  title: string;
+  total_questions: number;
+  total_marks: number;
+  status: string;
+}
+
+export interface ResultsOverviewData {
+  exam_id: number;
+  exam_code: string;
+  exam_title: string;
+  total_questions: number;
+  maximum_marks: number;
+  registered_students: number;
+  submitted_count: number;
+  evaluated_count: number;
+  pending_evaluation_count: number;
+  not_submitted_count: number;
+  average_marks: number | null;
+  average_percentage: number | null;
+  highest_marks: number | null;
+  lowest_marks: number | null;
+  grading_configured: boolean;
+  pass_count: number | null;
+  fail_count: number | null;
+  publication_status: ResultPublicationStatus;
+  review_policy: ResultReviewPolicy;
+  published_by_username: string | null;
+  published_at: string | null;
+  last_correction_at: string | null;
+  last_correction_reason: string | null;
+}
+
+export interface ResultsOverviewResponse {
+  exams: ResultsExamSummary[];
+  overview: ResultsOverviewData | null;
+}
+
+export interface AdminStudentResultRow {
+  assignment_id: number;
+  result_id: number | null;
+  student_id: number;
+  candidate_code: string;
+  roll_number: string;
+  student_name: string;
+  centre_code: string;
+  exam_id: number;
+  exam_code: string;
+  exam_title: string;
+  session_code: string;
+  paper_id: number | null;
+  paper_code: string | null;
+  submission_status: string;
+  marks_obtained: number | null;
+  maximum_marks: number;
+  percentage: number | null;
+  correct_count: number | null;
+  incorrect_count: number | null;
+  unanswered_count: number | null;
+  evaluation_status: ResultEvaluationStatus;
+  publication_status: ResultPublicationStatus;
+  submitted_at: string | null;
+  evaluated_at: string | null;
+}
+
+export interface AdminStudentResultsResponse {
+  items: AdminStudentResultRow[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface TopicPerformanceItem {
+  topic_id: number;
+  topic_code: string;
+  topic_name: string;
+  total_questions: number;
+  correct_count: number;
+  incorrect_count: number;
+  unanswered_count: number;
+  marks_obtained: number;
+  maximum_marks: number;
+  percentage: number;
+}
+
+export interface QuestionResultBreakdownItem {
+  position: number;
+  question_id: number;
+  question_code: string;
+  topic_code: string;
+  topic_name: string;
+  difficulty: string;
+  stem: string;
+  option_a: string;
+  option_b: string;
+  option_c: string;
+  option_d: string;
+  selected_option: 'A' | 'B' | 'C' | 'D' | null;
+  correct_option: 'A' | 'B' | 'C' | 'D';
+  marks_possible: number;
+  marks_awarded: number;
+  status: 'correct' | 'incorrect' | 'unanswered';
+}
+
+export interface AdminStudentReportDetail {
+  assignment_id: number;
+  result_id: number | null;
+  student: {
+    id: number;
+    candidate_code: string;
+    roll_number: string;
+    full_name: string;
+    email: string;
+    centre_code: string;
+    centre_name: string;
+    seat_number: string;
+  };
+  exam: {
+    id: number;
+    code: string;
+    title: string;
+    session_code: string;
+    room_code: string;
+    paper_id: number | null;
+    paper_code: string | null;
+    total_questions: number;
+    maximum_marks: number;
+  };
+  evaluation_status: ResultEvaluationStatus;
+  publication_status: ResultPublicationStatus;
+  review_policy: ResultReviewPolicy;
+  submission_status: string;
+  started_at: string | null;
+  submitted_at: string | null;
+  evaluated_at: string | null;
+  evaluated_by_username: string | null;
+  corrected_at: string | null;
+  corrected_by_username: string | null;
+  correction_note: string | null;
+  published_at: string | null;
+  published_by_username: string | null;
+  marks_obtained: number | null;
+  maximum_marks: number;
+  percentage: number | null;
+  correct_count: number | null;
+  incorrect_count: number | null;
+  unanswered_count: number | null;
+  topic_breakdown: TopicPerformanceItem[];
+  question_breakdown: QuestionResultBreakdownItem[];
+}
+
+export interface EvaluateResultsResponse {
+  exam_id: number;
+  exam_code: string;
+  evaluated_now: number;
+  skipped_existing: number;
+  publication_status: ResultPublicationStatus;
+}
+
+export interface PublishResultsResponse {
+  exam_id: number;
+  exam_code: string;
+  publication_status: ResultPublicationStatus;
+  review_policy: ResultReviewPolicy;
+  published_by_username: string;
+  published_at: string | null;
+  evaluated_count: number;
+}
+
+export interface CorrectResultsResponse {
+  exam_id: number;
+  exam_code: string;
+  re_evaluated_count: number;
+  review_policy: ResultReviewPolicy;
+  reason: string;
+  corrected_by_username: string;
+  corrected_at: string | null;
+}
+
+// --- GHOST SENTINEL Phase 1 (Super Admin Security Monitoring) ---
+export type SentinelDeviceHealth = 'healthy' | 'degraded' | 'offline' | 'tampered' | 'flagged';
+export type SentinelSeverity = 'info' | 'low' | 'medium' | 'high' | 'critical';
+export type SentinelIncidentStatus = 'open' | 'investigating' | 'contained' | 'resolved' | 'false_positive';
+export type SentinelEscalationLabel =
+  | 'warning_1'
+  | 'warning_2'
+  | 'critical_escalation'
+  | 'confirmed_compromise';
+
+export interface SentinelOverview {
+  total_devices: number;
+  healthy_agents: number;
+  offline_agents: number;
+  flagged_devices: number;
+  total_events: number;
+  warning_events: number;
+  critical_incidents: number;
+  active_incidents: number;
+  centres_flagged: number;
+  escalation_policy: {
+    warning_window_minutes: number;
+    attempt_threshold: number;
+    dedup_window_seconds: number;
+    offline_heartbeat_timeout_seconds: number;
+  };
+}
+
+export interface SentinelDevice {
+  id: number;
+  device_uid: string;
+  centre_id: number;
+  centre_code: string | null;
+  centre_name: string | null;
+  connectivity_mode: string | null;
+  device_code: string;
+  hostname: string;
+  os_platform: string;
+  agent_version: string;
+  service_identity: string;
+  key_fingerprint: string;
+  registration_status: 'active' | 'suspended' | 'revoked';
+  health_status: SentinelDeviceHealth;
+  persisted_health_status: SentinelDeviceHealth;
+  flagged_for_investigation: boolean;
+  flag_reason: string | null;
+  quarantined?: boolean;
+  quarantine_reason?: string | null;
+  last_heartbeat_at: string | null;
+  last_sync_at: string | null;
+  last_event_hash: string | null;
+  last_sequence_number: number;
+  buffered_backlog_count: number;
+  audit_capability: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface SentinelEventItem {
+  id: number;
+  event_id: string;
+  centre_id: number;
+  centre_code: string | null;
+  centre_name: string | null;
+  device_id: number;
+  device_uid: string | null;
+  device_code: string | null;
+  incident_id: number | null;
+  paper_id: number | null;
+  paper_code: string | null;
+  paper_version: number | null;
+  exam_id: number | null;
+  sequence_number: number;
+  event_type: string;
+  timestamp: string;
+  received_at: string;
+  severity: SentinelSeverity;
+  classification: 'suspicious' | 'confirmed_compromise' | 'benign_system' | 'operational';
+  escalation_stage: 'none' | SentinelEscalationLabel;
+  actor_identity: string;
+  process_identity: string;
+  file_path_redacted: string | null;
+  description: string;
+  metadata: Record<string, unknown>;
+  evidence_hash: string;
+  previous_event_hash: string;
+  chain_verified: boolean;
+  synchronization_status: 'synced' | 'buffered_reconciled' | 'verified';
+  sync_batch_id: string | null;
+}
+
+export interface SentinelEventListResponse {
+  items: SentinelEventItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface SentinelIncident {
+  id: number;
+  incident_uid: string;
+  incident_code: string;
+  centre_id: number;
+  centre_code: string | null;
+  centre_name: string | null;
+  device_id: number | null;
+  device_uid: string | null;
+  device_code: string | null;
+  paper_id: number | null;
+  paper_code: string | null;
+  paper_version: number | null;
+  exam_id: number | null;
+  title: string;
+  summary: string;
+  category: string;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  escalation_level: number;
+  escalation_label: SentinelEscalationLabel;
+  status: SentinelIncidentStatus;
+  event_count: number;
+  flagged_centre: boolean;
+  confirmed_compromise: boolean;
+  investigation_notes: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  escalated_at: string | null;
+  resolved_at: string | null;
+  created_at: string;
+}
+
+export interface SentinelIncidentAction {
+  id: number;
+  actor_username: string;
+  action_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  note: string;
+  created_at: string;
+}
+
+export interface SentinelIncidentDetail {
+  incident: SentinelIncident;
+  device: SentinelDevice | null;
+  events: SentinelEventItem[];
+  actions: SentinelIncidentAction[];
+}
+
+export interface CentreSentinelStatusResponse {
+  centre_id: number;
+  centre_code: string;
+  centre_name: string;
+  connectivity_mode: string;
+  agent_status: 'unregistered' | SentinelDeviceHealth;
+  registered_agents: number;
+  last_heartbeat_at: string | null;
+  last_sync_at: string | null;
+  last_sync_status: string | null;
+  warnings_count: number;
+  critical_alerts_count: number;
+  centre_quarantined?: boolean;
+  centre_quarantine_reason?: string | null;
+  quarantined_devices_count?: number;
+  lockdown_notifications?: LockdownCentreNotification[];
+  devices: SentinelDevice[];
+  incidents: SentinelIncident[];
+  recent_events: SentinelEventItem[];
+}
+
+// --- GHOST LOCKDOWN Phase 2 ---
+export type PaperVersionStatus =
+  | 'prepared'
+  | 'encrypted'
+  | 'released'
+  | 'active'
+  | 'flagged'
+  | 'revoked'
+  | 'superseded';
+
+export type ContainmentRequestStatus = 'pending_approval' | 'approved' | 'rejected' | 'executed';
+
+export interface LockdownOverview {
+  pending_containment_requests: number;
+  flagged_versions: number;
+  revoked_versions: number;
+  superseded_versions: number;
+  quarantined_devices: number;
+  quarantined_centres: number;
+}
+
+export interface PaperVersionItem {
+  id: number;
+  paper_id: number;
+  paper_code: string | null;
+  exam_id: number;
+  exam_code: string | null;
+  centre_id: number;
+  centre_code: string | null;
+  centre_name: string | null;
+  package_id: number | null;
+  version_number: number;
+  version_code: string;
+  status: PaperVersionStatus;
+  is_current: boolean;
+  forensic_package_hash: string | null;
+  prepared_at: string;
+  encrypted_at: string | null;
+  released_at: string | null;
+  activated_at: string | null;
+  flagged_at: string | null;
+  revoked_at: string | null;
+  superseded_at: string | null;
+  revocation_reason: string | null;
+  revoked_by_username: string | null;
+}
+
+export interface PaperVersionListResponse {
+  items: PaperVersionItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface ContainmentRequestItem {
+  id: number;
+  request_uid: string;
+  request_code: string;
+  incident_id: number | null;
+  incident_code: string | null;
+  centre_id: number;
+  centre_code: string | null;
+  centre_name: string | null;
+  device_id: number | null;
+  device_code: string | null;
+  exam_id: number | null;
+  paper_id: number;
+  paper_code: string | null;
+  paper_version_id: number;
+  version_code: string | null;
+  paper_version: number;
+  version_status: PaperVersionStatus | null;
+  trigger_classification: string;
+  status: ContainmentRequestStatus;
+  reason: string;
+  evidence_event_ids: string[];
+  evidence_hashes: string[];
+  quarantine_device_requested: boolean;
+  quarantine_centre_requested: boolean;
+  initiated_by_username: string;
+  approved_by_username: string | null;
+  approval_note: string | null;
+  approved_at: string | null;
+  rejected_by_username: string | null;
+  rejected_at: string | null;
+  rejection_reason: string | null;
+  created_at: string;
+}
+
+export interface ContainmentActionItem {
+  id: number;
+  actor_username: string;
+  action_type: string;
+  note: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ContainmentRequestDetail {
+  request: ContainmentRequestItem;
+  actions: ContainmentActionItem[];
+}
+
+export interface QuarantineRecordItem {
+  id: number;
+  quarantine_code: string;
+  scope: 'device' | 'centre' | 'paper_version';
+  status: 'active' | 'released';
+  centre_id: number;
+  centre_code: string | null;
+  centre_name: string | null;
+  device_id: number | null;
+  device_code: string | null;
+  paper_version_id: number | null;
+  version_code: string | null;
+  containment_request_id: number | null;
+  reason: string;
+  quarantined_by_username: string;
+  quarantined_at: string;
+  released_by_username: string | null;
+  release_reason: string | null;
+  released_at: string | null;
+}
+
+export interface LockdownCentreNotification {
+  request_code: string;
+  affected_paper_id: number;
+  paper_code: string | null;
+  paper_version: number;
+  version_status: PaperVersionStatus;
+  incident_code: string | null;
+  containment_status: string;
+  operational_instructions: string;
+  replacement_status: string;
+  updated_at: string;
+}

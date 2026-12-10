@@ -6,6 +6,7 @@
 **/.packages/
 **/.commitments/
 **/.centre_vaults/
+**/.sentinel_agent/
 backend/secrets/*
 !backend/secrets/README.md
 *.pem

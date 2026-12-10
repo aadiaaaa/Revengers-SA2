@@ -409,6 +409,8 @@ def sync_papers_on_authorization(
         mode = "online" if req.release_scope == "online_only" else "offline"
         stmt = stmt.join(Centre, Paper.centre_id == Centre.id).where(Centre.connectivity_mode == mode)
 
+    from app.services.lockdown_service import ensure_paper_version_record
+
     papers = list(db.scalars(stmt).all())
     updated = 0
     for p in papers:
@@ -417,6 +419,7 @@ def sync_papers_on_authorization(
             p.lifecycle_status = "AUTHORIZED"
             p.authorized_at = p.authorized_at or ts
             updated += 1
+        ensure_paper_version_record(db, p, target_status="active", at_time=ts)
     return updated
 
 
@@ -455,4 +458,7 @@ def sync_paper_on_release(
     target.lifecycle_status = "RELEASED"
     target.authorized_at = target.authorized_at or ts
     target.released_at = target.released_at or ts
+    from app.services.lockdown_service import ensure_paper_version_record
+
+    ensure_paper_version_record(db, target, target_status="active", at_time=ts)
     return 1

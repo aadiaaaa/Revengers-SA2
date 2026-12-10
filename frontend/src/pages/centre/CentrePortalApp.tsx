@@ -7,6 +7,8 @@ import {
   Lock,
   RefreshCw,
   Server,
+  ShieldAlert,
+  ShieldCheck,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -35,7 +37,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import type { DatabaseHealthState } from '../../types/api';
+import type { CentreSentinelStatusResponse, DatabaseHealthState } from '../../types/api';
 import type { AuthenticatedUser, CentreOverview, CentrePaperFeedItem } from '../../types/rbac';
 
 interface CentrePortalAppProps {
@@ -52,6 +54,7 @@ const CENTRE_NAV = [
   { to: '/centre/sessions', label: 'Sessions & Rosters', icon: CalendarClock },
   { to: '/centre/packages', label: 'Encrypted Packages', icon: Lock },
   { to: '/centre/devices', label: 'Devices & Sync', icon: Server },
+  { to: '/centre/sentinel', label: 'Ghost Sentinel', icon: ShieldAlert },
   { to: '/centre/incidents', label: 'Incidents & Audit', icon: AlertTriangle },
   { to: '/centre/profile', label: 'Profile & Security', icon: UserCheck },
 ];
@@ -72,6 +75,7 @@ export function CentrePortalApp({
   const [assignedPapers, setAssignedPapers] = useState<CentrePaperFeedItem[]>([]);
   const [incidents, setIncidents] = useState<any[]>([]);
   const [audit, setAudit] = useState<any[]>([]);
+  const [sentinelStatus, setSentinelStatus] = useState<CentreSentinelStatusResponse | null>(null);
   const [msg, setMsg] = useState<{ tone: 'pass' | 'fail'; text: string } | null>(null);
   const [confirmAction, setConfirmAction] = useState<
     | { kind: 'toggle_invigilator'; id: number; code: string; fullName: string; isActive: boolean }
@@ -87,7 +91,7 @@ export function CentrePortalApp({
   const [devForm, setDevForm] = useState({ device_code: '', device_type: 'proctor_terminal', hostname: '', ip_address: '10.10.1.50' });
 
   const loadAll = useCallback(async () => {
-    const [ov, inv, st, ex, se, dv, pk, cp, inc, au] = await Promise.all([
+    const [ov, inv, st, ex, se, dv, pk, cp, inc, au, snt] = await Promise.all([
       centreApi.getOverview(),
       centreApi.listInvigilators(),
       centreApi.listStudents(),
@@ -98,6 +102,7 @@ export function CentrePortalApp({
       centreApi.listPapers(),
       centreApi.listIncidents(),
       centreApi.listAudit(),
+      centreApi.getSentinelStatus().catch(() => null),
     ]);
     setOverview(ov);
     setInvigilators(inv);
@@ -109,6 +114,7 @@ export function CentrePortalApp({
     setAssignedPapers(cp);
     setIncidents(inc);
     setAudit(au);
+    setSentinelStatus(snt);
     if (!sessForm.exam_id && ex.length > 0) setSessForm((p) => ({ ...p, exam_id: String(ex[0].id) }));
     if (!assignForm.session_id && se.length > 0) setAssignForm((p) => ({ ...p, session_id: String(se[0].id) }));
     if (!assignForm.student_id && st.length > 0) setAssignForm((p) => ({ ...p, student_id: String(st[0].id) }));
@@ -709,6 +715,231 @@ export function CentrePortalApp({
                   </TableBody>
                 </Table>
               </div>
+            </div>
+          }
+        />
+
+        <Route
+          path="sentinel"
+          element={
+            <div className="space-y-6">
+              <CorbelPageHeader
+                eyebrow="Centre Storage Security Telemetry (Read-Only)"
+                title={`Ghost Sentinel · ${overview?.centre.code ?? user.centre_code ?? 'Centre'}`}
+                description="Endpoint storage integrity, agent heartbeat, offline synchronization health, warnings, and active security escalations scoped strictly to your centre."
+                badge={
+                  sentinelStatus ? (
+                    <StatusBadge
+                      status={
+                        sentinelStatus.agent_status === 'healthy'
+                          ? 'success'
+                          : sentinelStatus.agent_status === 'flagged'
+                            ? 'failed'
+                            : sentinelStatus.agent_status === 'offline'
+                              ? 'expired'
+                              : 'pending'
+                      }
+                      label={`Agent: ${sentinelStatus.agent_status.toUpperCase()}`}
+                    />
+                  ) : undefined
+                }
+                actions={
+                  <Button type="button" variant="outline" size="sm" onClick={() => void loadAll()}>
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Refresh Telemetry
+                  </Button>
+                }
+              />
+
+              {sentinelStatus ? (
+                <>
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+                    <CorbelMetricCard label="Monitoring Agents" value={sentinelStatus.registered_agents} />
+                    <CorbelMetricCard
+                      label="Last Heartbeat"
+                      value={
+                        sentinelStatus.last_heartbeat_at
+                          ? new Date(sentinelStatus.last_heartbeat_at).toLocaleTimeString()
+                          : 'Never'
+                      }
+                    />
+                    <CorbelMetricCard
+                      label="Last Sync"
+                      value={
+                        sentinelStatus.last_sync_at
+                          ? new Date(sentinelStatus.last_sync_at).toLocaleTimeString()
+                          : 'Pending'
+                      }
+                    />
+                    <CorbelMetricCard label="Security Warnings" value={sentinelStatus.warnings_count} />
+                    <CorbelMetricCard
+                      surface={sentinelStatus.critical_alerts_count > 0 ? 'accent' : 'default'}
+                      label="Critical Alerts"
+                      value={sentinelStatus.critical_alerts_count}
+                    />
+                  </div>
+
+                  {(sentinelStatus.centre_quarantined ||
+                    (sentinelStatus.lockdown_notifications?.length ?? 0) > 0) && (
+                    <div className="gp-card border-destructive/30 bg-destructive/5 p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-sm font-semibold text-destructive">
+                          <AlertTriangle className="h-4 w-4" />
+                          <span>Ghost Lockdown — Containment &amp; Operational Instructions</span>
+                        </div>
+                        {sentinelStatus.centre_quarantined && (
+                          <StatusBadge status="failed" label="Centre Quarantined" size="sm" />
+                        )}
+                      </div>
+                      {sentinelStatus.centre_quarantined && sentinelStatus.centre_quarantine_reason && (
+                        <p className="text-xs text-destructive">
+                          Quarantine Active: {sentinelStatus.centre_quarantine_reason}
+                        </p>
+                      )}
+                      <div className="space-y-2">
+                        {sentinelStatus.lockdown_notifications?.map((ln) => (
+                          <div
+                            key={ln.request_code}
+                            className="rounded-lg border border-destructive/20 bg-background p-3 text-xs space-y-1"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono font-semibold text-foreground">
+                                Paper #{ln.affected_paper_id} ({ln.paper_code ?? '—'}) v
+                                {ln.paper_version} · {ln.incident_code ?? ln.request_code}
+                              </span>
+                              <StatusBadge
+                                size="sm"
+                                status={ln.version_status === 'revoked' ? 'failed' : 'pending'}
+                                label={`${ln.version_status.toUpperCase()} · ${ln.containment_status}`}
+                              />
+                            </div>
+                            <p className="text-foreground">{ln.operational_instructions}</p>
+                            <p className="font-mono text-[11px] text-muted-foreground">
+                              Replacement Status: {ln.replacement_status}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="gp-card overflow-hidden">
+                    <div className="flex items-center justify-between border-b border-border bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground">
+                      <span>Centre Security Incidents ({sentinelStatus.incidents.length})</span>
+                      <span className="font-mono text-[11px] font-normal text-muted-foreground">
+                        Managed by Central Super Admin Security Operations
+                      </span>
+                    </div>
+                    {sentinelStatus.incidents.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-muted-foreground">
+                        <ShieldCheck className="mx-auto mb-2 h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+                        No active or historical Ghost Sentinel incidents reported for this centre.
+                      </div>
+                    ) : (
+                      <Table className="text-xs">
+                        <TableHeader>
+                          <TableRow className="hover:bg-transparent">
+                            <TableHead>Incident</TableHead>
+                            <TableHead>Affected Paper / Version</TableHead>
+                            <TableHead>Escalation</TableHead>
+                            <TableHead>Severity</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead>Last Seen</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {sentinelStatus.incidents.map((inc) => (
+                            <TableRow key={inc.id}>
+                              <TableCell>
+                                <div className="font-mono font-semibold text-foreground">{inc.incident_code}</div>
+                                <div className="text-[11px] text-muted-foreground">{inc.title}</div>
+                              </TableCell>
+                              <TableCell className="font-mono text-muted-foreground">
+                                {inc.paper_code ? `${inc.paper_code} (v${inc.paper_version ?? 1})` : 'Centre Vault'}
+                              </TableCell>
+                              <TableCell className="font-mono text-[11px] text-foreground">
+                                {inc.escalation_label.replace(/_/g, ' ')} ({inc.event_count} events)
+                              </TableCell>
+                              <TableCell>
+                                <StatusBadge
+                                  size="sm"
+                                  status={inc.severity === 'critical' ? 'failed' : inc.severity === 'high' ? 'pending' : 'in_review'}
+                                  label={inc.severity}
+                                />
+                              </TableCell>
+                              <TableCell>
+                                <StatusBadge
+                                  size="sm"
+                                  status={inc.status === 'resolved' ? 'success' : inc.status === 'open' ? 'failed' : 'in_review'}
+                                  label={inc.status}
+                                />
+                              </TableCell>
+                              <TableCell className="font-mono text-[11px] text-muted-foreground">
+                                {new Date(inc.last_seen_at).toLocaleString()}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    )}
+                  </div>
+
+                  <div className="gp-card overflow-hidden">
+                    <div className="border-b border-border bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground">
+                      Recent Centre Security Events ({sentinelStatus.recent_events.length})
+                    </div>
+                    {sentinelStatus.recent_events.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-muted-foreground">
+                        No security events recorded for this centre yet.
+                      </div>
+                    ) : (
+                      <Table containerClassName="max-h-80 overflow-y-auto" className="text-xs">
+                        <TableHeader>
+                          <TableRow className="hover:bg-transparent">
+                            <TableHead>Event ID</TableHead>
+                            <TableHead>Type</TableHead>
+                            <TableHead>Paper / Ver</TableHead>
+                            <TableHead>Severity</TableHead>
+                            <TableHead>Sync Status</TableHead>
+                            <TableHead>Timestamp</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {sentinelStatus.recent_events.map((ev) => (
+                            <TableRow key={ev.event_id}>
+                              <TableCell className="font-mono text-foreground">{ev.event_id.slice(0, 8)}… #{ev.sequence_number}</TableCell>
+                              <TableCell>
+                                <div className="font-medium text-foreground">{ev.event_type.replace(/_/g, ' ')}</div>
+                                <div className="text-[11px] text-muted-foreground">{ev.description}</div>
+                              </TableCell>
+                              <TableCell className="font-mono text-muted-foreground">
+                                {ev.paper_code ? `${ev.paper_code} v${ev.paper_version ?? 1}` : '—'}
+                              </TableCell>
+                              <TableCell>
+                                <StatusBadge
+                                  size="sm"
+                                  status={ev.severity === 'critical' ? 'failed' : ev.severity === 'high' ? 'pending' : ev.severity === 'info' ? 'expired' : 'in_review'}
+                                  label={ev.severity}
+                                />
+                              </TableCell>
+                              <TableCell className="font-mono text-[11px] text-muted-foreground">
+                                {ev.synchronization_status}
+                              </TableCell>
+                              <TableCell className="font-mono text-[11px] text-muted-foreground">
+                                {new Date(ev.timestamp).toLocaleString()}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="gp-card p-8 text-center text-xs text-muted-foreground">
+                  Loading Ghost Sentinel telemetry…
+                </div>
+              )}
             </div>
           }
         />

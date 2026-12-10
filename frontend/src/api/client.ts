@@ -1,4 +1,6 @@
 import type {
+  AdminStudentReportDetail,
+  AdminStudentResultsResponse,
   AssignmentInclusionProof,
   AssignmentRegistry,
   BankValidationReport,
@@ -7,18 +9,27 @@ import type {
   BulkVerifyPackagesResult,
   CentrePackageListResponse,
   CentreReleaseDashboardResponse,
+  ContainmentRequestDetail,
+  ContainmentRequestItem,
+  CorrectResultsResponse,
   CryptoStatus,
   DashboardOverview,
   EncryptedPackageDetail,
+  EvaluateResultsResponse,
   Exam,
   ExportedCommitmentBundle,
   GenerationJob,
   HealthStatus,
+  LockdownOverview,
   MerkleProofSibling,
   PackageVerificationResult,
   PaperDetail,
   PaperListResponse,
+  PaperVersionItem,
+  PaperVersionListResponse,
   PublicVerificationKey,
+  PublishResultsResponse,
+  QuarantineRecordItem,
   Question,
   QuestionListResponse,
   RegistryIntegrityReport,
@@ -27,6 +38,13 @@ import type {
   ReleaseEvent,
   ReleaseRequest,
   ReleaseToken,
+  ResultsOverviewResponse,
+  SentinelDevice,
+  SentinelEventListResponse,
+  SentinelIncident,
+  SentinelIncidentDetail,
+  SentinelIncidentStatus,
+  SentinelOverview,
   Setter,
   Topic,
   Trustee,
@@ -385,4 +403,186 @@ export const api = {
     request<import('../types/api').PaperLifecycleSummary>(
       `/release/papers-lifecycle${examId ? `?exam_id=${examId}` : ''}`,
     ),
+
+  // Examination Results & Performance Reports
+  getResultsOverview: (examId?: number) =>
+    request<ResultsOverviewResponse>(`/results/overview${examId ? `?exam_id=${examId}` : ''}`),
+  listResultStudents: (params: {
+    exam_id: number;
+    search?: string;
+    evaluation_status?: string;
+    publication_status?: string;
+    sort_by?: string;
+    sort_dir?: string;
+    page?: number;
+    page_size?: number;
+  }) => {
+    const qs = new URLSearchParams({ exam_id: String(params.exam_id) });
+    if (params.search) qs.set('search', params.search);
+    if (params.evaluation_status && params.evaluation_status !== 'all') {
+      qs.set('evaluation_status', params.evaluation_status);
+    }
+    if (params.publication_status && params.publication_status !== 'all') {
+      qs.set('publication_status', params.publication_status);
+    }
+    if (params.sort_by) qs.set('sort_by', params.sort_by);
+    if (params.sort_dir) qs.set('sort_dir', params.sort_dir);
+    if (params.page) qs.set('page', String(params.page));
+    if (params.page_size) qs.set('page_size', String(params.page_size));
+    return request<AdminStudentResultsResponse>(`/results/students?${qs.toString()}`);
+  },
+  getStudentResultReport: (assignmentId: number) =>
+    request<AdminStudentReportDetail>(`/results/students/${assignmentId}`),
+  evaluateExamResults: (body: {
+    exam_id: number;
+    assignment_ids?: number[];
+    re_evaluate?: boolean;
+  }) =>
+    request<EvaluateResultsResponse>('/results/evaluate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  publishExamResults: (body: { exam_id: number; review_policy: 'full_review' | 'scores_only' }) =>
+    request<PublishResultsResponse>('/results/publish', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  correctPublishedResults: (body: {
+    exam_id: number;
+    reason: string;
+    review_policy?: 'full_review' | 'scores_only';
+    assignment_id?: number;
+  }) =>
+    request<CorrectResultsResponse>('/results/correct', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  // GHOST SENTINEL Phase 1 — Super Admin Security Console
+  getSentinelOverview: () => request<SentinelOverview>('/sentinel/overview'),
+  listSentinelDevices: (centreId?: number) =>
+    request<SentinelDevice[]>(`/sentinel/devices${centreId ? `?centre_id=${centreId}` : ''}`),
+  enrollSentinelDevice: (body: {
+    centre_id: number;
+    device_code: string;
+    hostname: string;
+    public_key_pem: string;
+    os_platform?: string;
+    agent_version?: string;
+    service_identity?: string;
+  }) =>
+    request<SentinelDevice>('/sentinel/devices', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listSentinelEvents: (params: {
+    centre_id?: number;
+    device_id?: number;
+    paper_id?: number;
+    severity?: string;
+    event_type?: string;
+    date_from?: string;
+    date_to?: string;
+    search?: string;
+    sort_by?: string;
+    sort_dir?: string;
+    page?: number;
+    page_size?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '' && v !== 'all') qs.set(k, String(v));
+    });
+    return request<SentinelEventListResponse>(`/sentinel/events?${qs.toString()}`);
+  },
+  listSentinelIncidents: (params?: { centre_id?: number; severity?: string; status?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.centre_id) qs.set('centre_id', String(params.centre_id));
+    if (params?.severity && params.severity !== 'all') qs.set('severity', params.severity);
+    if (params?.status && params.status !== 'all') qs.set('status', params.status);
+    const q = qs.toString();
+    return request<SentinelIncident[]>(`/sentinel/incidents${q ? `?${q}` : ''}`);
+  },
+  getSentinelIncidentDetail: (incidentId: number) =>
+    request<SentinelIncidentDetail>(`/sentinel/incidents/${incidentId}`),
+  updateSentinelIncident: (
+    incidentId: number,
+    body: { status: SentinelIncidentStatus; investigation_notes?: string },
+  ) =>
+    request<SentinelIncidentDetail>(`/sentinel/incidents/${incidentId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  // GHOST LOCKDOWN Phase 2 — Paper Versions, Containment & Quarantine
+  getLockdownOverview: () => request<LockdownOverview>('/sentinel/lockdown/overview'),
+  listPaperVersions: (params?: {
+    centre_id?: number;
+    status?: string;
+    search?: string;
+    page?: number;
+    page_size?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '' && v !== 'all') qs.set(k, String(v));
+      });
+    }
+    return request<PaperVersionListResponse>(`/sentinel/lockdown/versions?${qs.toString()}`);
+  },
+  supersedePaperVersion: (versionId: number, reason: string) =>
+    request<PaperVersionItem>(`/sentinel/lockdown/versions/${versionId}/supersede`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  listContainmentRequests: (params?: { centre_id?: number; status?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.centre_id) qs.set('centre_id', String(params.centre_id));
+    if (params?.status && params.status !== 'all') qs.set('status', params.status);
+    const q = qs.toString();
+    return request<ContainmentRequestItem[]>(`/sentinel/lockdown/requests${q ? `?${q}` : ''}`);
+  },
+  createContainmentRequest: (body: {
+    centre_id: number;
+    paper_id: number;
+    paper_version?: number;
+    incident_id?: number;
+    device_id?: number;
+    reason: string;
+    quarantine_device?: boolean;
+    quarantine_centre?: boolean;
+    flag_paper_version?: boolean;
+  }) =>
+    request<ContainmentRequestDetail>('/sentinel/lockdown/requests', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getContainmentRequestDetail: (requestId: number) =>
+    request<ContainmentRequestDetail>(`/sentinel/lockdown/requests/${requestId}`),
+  approveContainmentRequest: (
+    requestId: number,
+    body: { approval_note: string; quarantine_device: boolean; quarantine_centre: boolean },
+  ) =>
+    request<ContainmentRequestDetail>(`/sentinel/lockdown/requests/${requestId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  rejectContainmentRequest: (requestId: number, rejection_reason: string) =>
+    request<ContainmentRequestDetail>(`/sentinel/lockdown/requests/${requestId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ rejection_reason }),
+    }),
+  listQuarantines: (params?: { centre_id?: number; status?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.centre_id) qs.set('centre_id', String(params.centre_id));
+    if (params?.status && params.status !== 'all') qs.set('status', params.status);
+    const q = qs.toString();
+    return request<QuarantineRecordItem[]>(`/sentinel/lockdown/quarantine${q ? `?${q}` : ''}`);
+  },
+  releaseQuarantine: (quarantineId: number, release_reason: string) =>
+    request<QuarantineRecordItem>(`/sentinel/lockdown/quarantine/${quarantineId}/release`, {
+      method: 'POST',
+      body: JSON.stringify({ release_reason }),
+    }),
 };

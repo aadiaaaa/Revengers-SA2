@@ -10,7 +10,11 @@ import type {
   SetterQuestionItem,
   StudentExamPayload,
   StudentOverview,
+  StudentPublishedResultDetail,
+  StudentPublishedResultItem,
 } from '../types/rbac';
+import type { CentreSentinelStatusResponse, SentinelEventListResponse } from '../types/api';
+import type { InvigilatorSentinelAlert } from '../types/rbac';
 
 const AUTH_STORAGE_KEY = 'ghost_auth_session';
 
@@ -395,6 +399,16 @@ export const centreApi = {
         created_at: string;
       }>
     >('/centre/audit'),
+  getSentinelStatus: () =>
+    portalFetch<CentreSentinelStatusResponse>('/centre/sentinel/status'),
+  listSentinelEvents: (params?: { severity?: string; page?: number; page_size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.severity && params.severity !== 'all') qs.set('severity', params.severity);
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.page_size) qs.set('page_size', String(params.page_size));
+    const q = qs.toString();
+    return portalFetch<SentinelEventListResponse>(`/centre/sentinel/events${q ? `?${q}` : ''}`);
+  },
 };
 
 export const invigilatorApi = {
@@ -457,6 +471,7 @@ export const invigilatorApi = {
     title: string;
     description: string;
   }) => portalFetch('/invigilator/incidents', { method: 'POST', body: JSON.stringify(body) }),
+  listSentinelAlerts: () => portalFetch<InvigilatorSentinelAlert[]>('/invigilator/sentinel/alerts'),
 };
 
 export const studentApi = {
@@ -490,4 +505,8 @@ export const studentApi = {
       answered_count: number;
       submitted_at: string;
     }>('/student/exam/submit', { method: 'POST', body: JSON.stringify({ responses }) }),
+  listResults: () =>
+    portalFetch<{ items: StudentPublishedResultItem[] }>('/student/results'),
+  getResultDetail: (assignmentId: number) =>
+    portalFetch<StudentPublishedResultDetail>(`/student/results/${assignmentId}`),
 };

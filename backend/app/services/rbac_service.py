@@ -79,12 +79,17 @@ PERMISSION_DEFINITIONS: list[tuple[str, str, str, str, str]] = [
     ("invigilator.incidents.write", "Report Room Incidents", "invigilator", "write", "Flag suspicious activity and file room incidents"),
     ("student.exam.read", "Read Assigned Exam", "student", "read", "View own exam instructions, timer, and sanitized questions"),
     ("student.exam.submit", "Save & Submit Exam", "student", "write", "Auto-save responses and submit examination"),
+    ("student.results.read", "Read Own Published Results", "student", "read", "View own published examination results and performance breakdown"),
+    ("results.manage", "Manage Results & Publication", "results", "write", "Evaluate candidate responses, inspect reports, and publish exam results"),
+    ("sentinel.manage", "Manage Ghost Sentinel Security", "sentinel", "write", "Monitor all centres/devices, investigate security incidents, and manage escalations"),
+    ("centre.sentinel.read", "Read Centre Sentinel Status", "centre_sentinel", "read", "View own centre security events, agent health, and alerts"),
+    ("invigilator.sentinel.alerts", "Read Exam-Critical Alerts", "invigilator_sentinel", "read", "View examination-critical security alerts scoped to assigned centre"),
     ("audit.read_global", "Read Global Audit Logs", "audit", "read", "View platform-wide audit trail"),
     ("audit.read_centre", "Read Centre Audit Logs", "audit", "read", "View centre-scoped audit trail"),
 ]
 
 ROLE_DEFAULT_PERMISSIONS: dict[str, list[str]] = {
-    "SUPER_ADMIN": [p[0] for p in PERMISSION_DEFINITIONS if not p[0].startswith(("trustee.requests.decide", "student.exam."))],
+    "SUPER_ADMIN": [p[0] for p in PERMISSION_DEFINITIONS if not p[0].startswith(("trustee.requests.decide", "student."))],
     "EXAM_TRUSTEE": [
         "trustee.requests.read",
         "trustee.requests.decide",
@@ -102,16 +107,19 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, list[str]] = {
         "centre.devices.manage",
         "centre.packages.verify",
         "centre.incidents.manage",
+        "centre.sentinel.read",
         "audit.read_centre",
     ],
     "INVIGILATOR": [
         "invigilator.sessions.read",
         "invigilator.attendance.write",
         "invigilator.incidents.write",
+        "invigilator.sentinel.alerts",
     ],
     "STUDENT": [
         "student.exam.read",
         "student.exam.submit",
+        "student.results.read",
     ],
 }
 

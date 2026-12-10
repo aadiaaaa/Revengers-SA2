@@ -20,6 +20,7 @@ from app.models import (
     Student,
 )
 from app.services.rbac_service import record_audit_log
+from app.services.sentinel_service import list_invigilator_critical_alerts
 
 router = APIRouter(prefix="/api/invigilator", tags=["invigilator-portal"])
 
@@ -305,3 +306,12 @@ def report_room_incident(
         "status": inc.status,
         "created_at": inc.created_at.isoformat(),
     }
+
+
+@router.get("/sentinel/alerts")
+def get_invigilator_critical_sentinel_alerts(
+    ctx: AuthContext = Depends(require_invigilator_ctx),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    assert ctx.invigilator is not None
+    return list_invigilator_critical_alerts(db, centre_id=ctx.invigilator.centre_id)

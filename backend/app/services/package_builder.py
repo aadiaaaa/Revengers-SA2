@@ -304,6 +304,16 @@ def build_package_for_paper(
     db.add(pkg)
     db.flush()
 
+    from app.services.lockdown_service import ensure_paper_version_record
+
+    ensure_paper_version_record(
+        db,
+        paper,
+        package=pkg,
+        target_status="encrypted",
+        version_number=pkg.package_version,
+    )
+
     db.add(
         PackageAuditLog(
             package_id=pkg.id,
@@ -441,6 +451,21 @@ def build_packages_for_job(
         ]
         for start in range(0, len(audit_rows), 1000):
             db.execute(insert(PackageAuditLog).values(audit_rows[start : start + 1000]))
+
+        from app.services.lockdown_service import ensure_paper_version_record
+
+        papers_by_id = {paper.id: paper for paper, _, _, _ in to_create}
+        for pkg_id, row in zip(inserted_ids, pkg_rows_to_insert):
+            p_obj = papers_by_id.get(row["paper_id"])
+            pkg_obj = db.get(EncryptedPackage, pkg_id)
+            if p_obj is not None and pkg_obj is not None:
+                ensure_paper_version_record(
+                    db,
+                    p_obj,
+                    package=pkg_obj,
+                    target_status="encrypted",
+                    version_number=pkg_obj.package_version,
+                )
 
     if reused_logs:
         for start in range(0, len(reused_logs), 1000):

@@ -23,6 +23,8 @@ import { PapersExplorerPage } from './pages/PapersExplorerPage';
 import { QuestionsPage } from './pages/QuestionsPage';
 import { RegistryPage } from './pages/RegistryPage';
 import { ReleaseControlPage } from './pages/ReleaseControlPage';
+import { ResultsPage } from './pages/ResultsPage';
+import { SentinelPage } from './pages/SentinelPage';
 import { SetterPortalApp } from './pages/setter/SetterPortalApp';
 import { SettersPage } from './pages/SettersPage';
 import { StudentPortalApp } from './pages/student/StudentPortalApp';
@@ -182,6 +184,8 @@ function AppRoutes() {
                 <Route path="packages" element={<PackagesPage />} />
                 <Route path="registry" element={<RegistryPage />} />
                 <Route path="release" element={<ReleaseControlPage />} />
+                <Route path="results" element={<ResultsPage />} />
+                <Route path="sentinel" element={<SentinelPage />} />
                 <Route
                   path="profile"
                   element={

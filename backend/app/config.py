@@ -126,6 +126,15 @@ class Settings(BaseSettings):
     trustee_secrets_dir: str = str(BACKEND_DIR / "secrets")
     centre_vaults_dir: str = str(BACKEND_DIR / ".centre_vaults")
 
+    # GHOST SENTINEL — Phase 1 configurable escalation & monitoring parameters
+    sentinel_agent_state_dir: str = str(BACKEND_DIR / ".sentinel_agent")
+    sentinel_warning_window_minutes: int = 30
+    sentinel_escalation_attempt_threshold: int = 3
+    sentinel_dedup_window_seconds: int = 60
+    sentinel_offline_heartbeat_timeout_seconds: int = 180
+    sentinel_agent_rate_limit_per_min: int = 120
+    sentinel_timestamp_skew_seconds: int = 300
+
     @field_validator(
         "pg_data_dir",
         "signing_keys_dir",
@@ -134,6 +143,7 @@ class Settings(BaseSettings):
         "trustee_keys_dir",
         "trustee_secrets_dir",
         "centre_vaults_dir",
+        "sentinel_agent_state_dir",
         mode="before",
     )
     @classmethod

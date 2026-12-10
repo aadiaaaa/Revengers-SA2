@@ -33,6 +33,8 @@ from app.routers import (
     questions,
     registry,
     release,
+    results,
+    sentinel,
     setter_portal,
     setters,
     student_portal,
@@ -107,6 +109,8 @@ app.include_router(papers.router)
 app.include_router(crypto.router)
 app.include_router(registry.router)
 app.include_router(release.router)
+app.include_router(results.router)
+app.include_router(sentinel.router)
 app.include_router(auth_router.router)
 app.include_router(admin_users.router)
 app.include_router(setter_portal.router)
