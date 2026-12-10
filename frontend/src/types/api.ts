@@ -66,6 +66,7 @@ export interface Question {
   difficulty: DifficultyLevel;
   marks: number;
   status: QuestionStatus;
+  exposure_state?: QuestionExposureState;
   usage_count: number;
   content_hash: string;
   topic_code: string;
@@ -1824,4 +1825,44 @@ export interface PulseAnalysisRunItem {
   triggered_by: string;
   created_at: string;
   findings: PulseFindingItem[];
+}
+
+// --- Stage 4: Question Exposure Ledger & Capacity ---
+export type QuestionExposureState = 'ACTIVE' | 'REVIEW_REQUIRED' | 'RESTRICTED' | 'RETIRED';
+
+export interface BankExposureHealth {
+  exam_id: number | null;
+  exam_code: string | null;
+  total_questions: number;
+  counts_by_state: Record<QuestionExposureState, number>;
+  usable_remaining: number;
+  retired_or_restricted: number;
+  summary_line: string;
+  can_satisfy_exam_constraints: boolean;
+  topic_shortfalls: Array<{
+    topic_id: number;
+    topic_code: string;
+    required_per_paper: number;
+    remaining_eligible: number;
+  }>;
+  difficulty_shortfalls: Array<{
+    difficulty: string;
+    required_per_paper: number;
+    remaining_eligible: number;
+  }>;
+}
+
+export interface QuestionExposureEventItem {
+  id: number;
+  event_code: string;
+  question_id: number;
+  question_code: string | null;
+  exam_id: number | null;
+  source_system: string;
+  source_ref: string | null;
+  previous_state: QuestionExposureState;
+  new_state: QuestionExposureState;
+  reason: string;
+  actor_username: string;
+  created_at: string;
 }

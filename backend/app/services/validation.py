@@ -45,7 +45,10 @@ def validate_question_bank(
     active_setter_ids = {s.id for s in active_setters}
 
     all_active_questions = db.scalars(
-        select(Question).where(Question.status == "active")
+        select(Question).where(
+            Question.status == "active",
+            Question.exposure_state.in_(("ACTIVE", "REVIEW_REQUIRED")),
+        )
     ).all()
 
     eligible_questions = [

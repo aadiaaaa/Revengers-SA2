@@ -67,6 +67,10 @@ class Question(Base):
         CheckConstraint("correct_option IN ('A', 'B', 'C', 'D')", name="ck_questions_correct_option"),
         CheckConstraint("difficulty IN ('easy', 'medium', 'hard')", name="ck_questions_difficulty"),
         CheckConstraint("status IN ('active', 'draft', 'retired')", name="ck_questions_status"),
+        CheckConstraint(
+            "exposure_state IN ('ACTIVE', 'REVIEW_REQUIRED', 'RESTRICTED', 'RETIRED')",
+            name="ck_questions_exposure_state",
+        ),
         CheckConstraint("marks > 0", name="ck_questions_marks_positive"),
         CheckConstraint("usage_count >= 0", name="ck_questions_usage_non_negative"),
         Index("ix_questions_topic_status_diff", "topic_id", "status", "difficulty"),
@@ -87,6 +91,7 @@ class Question(Base):
     difficulty: Mapped[str] = mapped_column(String(16), nullable=False)
     marks: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    exposure_state: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE")
     usage_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     content_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
@@ -2265,3 +2270,34 @@ class PulseFinding(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
     run: Mapped[PulseAnalysisRun] = relationship("PulseAnalysisRun", back_populates="findings")
+
+
+# ---------------------------------------------------------------------------
+# Stage 4: Question Exposure Ledger & Capacity Tracking
+# ---------------------------------------------------------------------------
+class QuestionExposureEvent(Base):
+    __tablename__ = "question_exposure_events"
+    __table_args__ = (
+        CheckConstraint(
+            "new_state IN ('ACTIVE', 'REVIEW_REQUIRED', 'RESTRICTED', 'RETIRED')",
+            name="ck_q_exp_new_state",
+        ),
+        Index("ix_q_exp_events_q_created", "question_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    question_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("questions.id", ondelete="CASCADE"), nullable=False
+    )
+    exam_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("exams.id", ondelete="SET NULL"), nullable=True
+    )
+    source_system: Mapped[str] = mapped_column(String(48), nullable=False)
+    source_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    previous_state: Mapped[str] = mapped_column(String(24), nullable=False)
+    new_state: Mapped[str] = mapped_column(String(24), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    actor_username: Mapped[str] = mapped_column(String(80), nullable=False, default="system")
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)

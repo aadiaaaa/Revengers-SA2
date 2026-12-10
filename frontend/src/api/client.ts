@@ -3,6 +3,7 @@ import type {
   AdminStudentResultsResponse,
   AssignmentInclusionProof,
   AssignmentRegistry,
+  BankExposureHealth,
   BankValidationReport,
   BulkGeneratePackagesResult,
   BulkImportResult,
@@ -47,6 +48,8 @@ import type {
   PulseAnalysisRunItem,
   QuarantineRecordItem,
   Question,
+  QuestionExposureEventItem,
+  QuestionExposureState,
   QuestionListResponse,
   RegenerationJobDetail,
   RegenerationJobItem,
@@ -901,4 +904,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ decision, note }),
     }),
+
+  // Stage 4: Question Exposure Ledger
+  getExposureHealth: (examId?: number) =>
+    request<BankExposureHealth>(`/exposure/health${examId ? `?exam_id=${examId}` : ''}`),
+  listExposureEvents: (questionId?: number, limit = 50) =>
+    request<QuestionExposureEventItem[]>(
+      `/exposure/events?limit=${limit}${questionId ? `&question_id=${questionId}` : ''}`
+    ),
+  transitionQuestionExposure: (
+    questionId: number,
+    body: { new_state: QuestionExposureState; reason: string; exam_id?: number; source_ref?: string }
+  ) =>
+    request<{ event: Record<string, unknown>; bank_health: BankExposureHealth }>(
+      `/exposure/questions/${questionId}/transition`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }
+    ),
 };

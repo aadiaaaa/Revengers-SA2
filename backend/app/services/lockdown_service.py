@@ -399,6 +399,20 @@ def approve_containment_request(
         if pv.is_current:
             paper.version_status = "revoked"
 
+        from app.services.exposure_ledger import retire_paper_questions
+
+        retire_paper_questions(
+            db,
+            paper_id=paper.id,
+            new_state="RETIRED",
+            source_system="ghost_lockdown",
+            reason=note_clean,
+            actor_username=actor_username,
+            exam_id=paper.exam_id,
+            source_ref=req.request_code,
+            commit=False,
+        )
+
         # Revoke unconsumed release tokens bound to this centre/paper packages to prevent replay/unlock
         pkg_ids_for_paper = list(
             db.scalars(select(EncryptedPackage.id).where(EncryptedPackage.paper_id == paper.id)).all()

@@ -204,6 +204,7 @@ def generate_papers_for_job(
                 select(Question)
                 .where(
                     Question.status == "active",
+                    Question.exposure_state.in_(("ACTIVE", "REVIEW_REQUIRED")),
                     Question.topic_id.in_(active_topic_ids),
                     Question.setter_id.in_(active_setter_ids),
                     Question.marks == exam.marks_per_question,

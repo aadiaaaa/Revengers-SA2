@@ -32,10 +32,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import type {
+  BankExposureHealth,
   BulkImportResult,
   CorrectOption,
   DifficultyLevel,
   Question,
+  QuestionExposureState,
   QuestionStatus,
   Setter,
   Topic,
@@ -82,11 +84,17 @@ export function QuestionsPage({ onBankMutated }: { onBankMutated: () => Promise<
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<BulkImportResult | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Question | null>(null);
+  const [exposureHealth, setExposureHealth] = useState<BankExposureHealth | null>(null);
 
   useEffect(() => {
-    void Promise.all([api.listTopics(), api.listSetters()]).then(([t, s]) => {
+    void Promise.all([
+      api.listTopics(),
+      api.listSetters(),
+      api.getExposureHealth().catch(() => null),
+    ]).then(([t, s, eh]) => {
       setTopics(t);
       setSetters(s);
+      setExposureHealth(eh);
     });
   }, []);
 
@@ -269,6 +277,23 @@ export function QuestionsPage({ onBankMutated }: { onBankMutated: () => Promise<
       {error && (
         <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
+        </div>
+      )}
+
+      {exposureHealth && (
+        <div className="gp-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge
+              size="sm"
+              status={exposureHealth.can_satisfy_exam_constraints ? 'success' : 'failed'}
+              label={exposureHealth.can_satisfy_exam_constraints ? 'Capacity Healthy' : 'Capacity Deficit'}
+            />
+            <span className="font-mono text-foreground">{exposureHealth.summary_line}</span>
+          </div>
+          <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
+            ACTIVE {exposureHealth.counts_by_state.ACTIVE} · REVIEW {exposureHealth.counts_by_state.REVIEW_REQUIRED} · RESTRICTED{' '}
+            {exposureHealth.counts_by_state.RESTRICTED} · RETIRED {exposureHealth.counts_by_state.RETIRED}
+          </div>
         </div>
       )}
 
@@ -488,8 +513,30 @@ export function QuestionsPage({ onBankMutated }: { onBankMutated: () => Promise<
                               <span>Difficulty: {q.difficulty}</span>
                               <span>Marks: {q.marks}</span>
                               <span>Usage Count: {q.usage_count}</span>
-                              <span>Status: {q.status}</span>
+                              <span>Exposure: {q.exposure_state ?? 'ACTIVE'}</span>
                               <span className="truncate">Hash: {q.content_hash.slice(0, 20)}...</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                              {(['ACTIVE', 'REVIEW_REQUIRED', 'RESTRICTED', 'RETIRED'] as QuestionExposureState[]).map(
+                                (st) => (
+                                  <Button
+                                    key={st}
+                                    size="sm"
+                                    variant={(q.exposure_state ?? 'ACTIVE') === st ? 'default' : 'outline'}
+                                    onClick={async () => {
+                                      const res = await api.transitionQuestionExposure(q.id, {
+                                        new_state: st,
+                                        reason: `Manual transition to ${st} from Question Bank console`,
+                                      });
+                                      setExposureHealth(res.bank_health);
+                                      await loadQuestions();
+                                      await onBankMutated();
+                                    }}
+                                  >
+                                    {st}
+                                  </Button>
+                                ),
+                              )}
                             </div>
                           </div>
                         </DialogContent>

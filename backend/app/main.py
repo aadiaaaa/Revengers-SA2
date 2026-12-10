@@ -27,6 +27,7 @@ from app.routers import (
     crypto,
     dashboard,
     exams,
+    exposure,
     factory,
     forensics,
     invigilator_portal,
@@ -117,6 +118,7 @@ app.include_router(sentinel.router)
 app.include_router(forensics.router)
 app.include_router(traceability.router)
 app.include_router(pulse.router)
+app.include_router(exposure.router)
 app.include_router(auth_router.router)
 app.include_router(admin_users.router)
 app.include_router(setter_portal.router)

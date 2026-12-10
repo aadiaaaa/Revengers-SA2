@@ -142,6 +142,7 @@ def _select_replacement_questions(
             select(Question)
             .where(
                 Question.status == "active",
+                Question.exposure_state.in_(("ACTIVE", "REVIEW_REQUIRED")),
                 Question.topic_id.in_(set(topic_map.keys())),
                 Question.setter_id.in_(set(setter_map.keys())),
                 Question.marks == exam.marks_per_question,
@@ -149,6 +150,13 @@ def _select_replacement_questions(
             .order_by(Question.id.asc())
         ).all()
     )
+    from app.services.exposure_ledger import check_bank_capacity_after_retirements
+
+    cap_check = check_bank_capacity_after_retirements(db, exam_id=exam.id, exclude_question_ids=excluded_qids)
+    if not cap_check["can_satisfy_exam_constraints"]:
+        raise RegenerationError(
+            f"Insufficient healthy remaining questions after exclusions/retirements ({cap_check['summary_line']})."
+        )
     if len(questions) < exam.total_questions:
         raise RegenerationError(
             f"Insufficient eligible active questions: need {exam.total_questions}, found {len(questions)}."

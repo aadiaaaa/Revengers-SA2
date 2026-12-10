@@ -120,6 +120,7 @@ class QuestionOut(QuestionBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    exposure_state: str = "ACTIVE"
     usage_count: int
     content_hash: str
     topic_code: str = ""
