@@ -174,7 +174,7 @@ def test_single_package_separation_cross_centre_isolation_and_retry(client: Test
 
     # Ensure no secrets or storage path leaked in package metadata API
     serialized_pkg = json.dumps(pkg1)
-    assert settings.ghost_paper_master_secret not in serialized_pkg
+    assert settings.resolve_master_secret() not in serialized_pkg
     assert "storage_key" not in pkg1
     assert ".packages" not in serialized_pkg
     assert "correct_option" not in serialized_pkg
@@ -201,7 +201,7 @@ def test_single_package_separation_cross_centre_isolation_and_retry(client: Test
     assert "ciphertext_b64" in dist["encrypted_questions"]
     dist_str = json.dumps(dist)
     assert "correct_option" not in dist_str
-    assert settings.ghost_paper_master_secret not in dist_str
+    assert settings.resolve_master_secret() not in dist_str
 
     # Internal decryption test: separate payloads & cross-centre failure
     session_factory = get_session_factory()
@@ -324,5 +324,5 @@ def test_500_centre_bulk_encryption_and_tamper_detection(client: TestClient) -> 
         logs = db.scalars(select(PackageAuditLog).where(PackageAuditLog.package_id == target_pkg.id)).all()
         assert len(logs) >= 3
         logs_dump = json.dumps([l.details for l in logs])
-        assert settings.ghost_paper_master_secret not in logs_dump
+        assert settings.resolve_master_secret() not in logs_dump
         assert "correct_option" not in logs_dump

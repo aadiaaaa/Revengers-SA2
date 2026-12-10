@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from app.config import settings
+from app.config import _restrict_file_permissions, settings
 from app.models import Centre
 
 KDF_ALGORITHM = "HKDF-SHA256"
@@ -99,7 +99,10 @@ class EnvDevKeyProvider(KeyProvider):
         release_signing_private_pem: str | None = None,
         keys_dir: str | Path | None = None,
     ) -> None:
-        self._master_secret_bytes = (master_secret or settings.ghost_paper_master_secret).encode("utf-8")
+        if master_secret is not None:
+            self._master_secret_bytes = master_secret.encode("utf-8")
+        else:
+            self._master_secret_bytes = settings.resolve_master_secret().encode("utf-8")
         if len(self._master_secret_bytes) < 16:
             raise ValueError("Master secret must be at least 16 bytes.")
         self._signing_private_pem = signing_private_pem or settings.ghost_paper_signing_private_key_pem
@@ -110,6 +113,7 @@ class EnvDevKeyProvider(KeyProvider):
             release_signing_private_pem or settings.ghost_paper_release_authority_private_key_pem
         )
         self._keys_dir = Path(keys_dir or settings.signing_keys_dir)
+        self._is_production = settings.is_production
         self._cached_signing: tuple[str, Ed25519PrivateKey] | None = None
         self._cached_registry_signing: tuple[str, Ed25519PrivateKey] | None = None
         self._cached_release_signing: tuple[str, Ed25519PrivateKey] | None = None
@@ -136,28 +140,38 @@ class EnvDevKeyProvider(KeyProvider):
         )
         return hkdf.derive(self._master_secret_bytes)
 
-    def _load_or_create_signing_keypair(self) -> tuple[str, Ed25519PrivateKey]:
-        if self._cached_signing is not None:
-            return self._cached_signing
-
+    def _load_or_create_ed25519_keypair(
+        self,
+        configured_pem: str | None,
+        priv_filename: str,
+        pub_filename: str,
+        key_id_prefix: str,
+        env_var_name: str,
+        key_label: str,
+    ) -> tuple[str, Ed25519PrivateKey]:
         priv_key: Ed25519PrivateKey
-        if self._signing_private_pem:
+        if configured_pem and configured_pem.strip():
             loaded = serialization.load_pem_private_key(
-                self._signing_private_pem.encode("utf-8"),
+                configured_pem.encode("utf-8"),
                 password=None,
             )
             if not isinstance(loaded, Ed25519PrivateKey):
-                raise ValueError("Configured signing private key is not an Ed25519 key.")
+                raise ValueError(f"Configured {key_label} is not an Ed25519 key.")
             priv_key = loaded
+        elif self._is_production:
+            raise RuntimeError(
+                f"Missing required production signing key {env_var_name}. "
+                "Local PEM key generation is disabled in production mode."
+            )
         else:
             self._keys_dir.mkdir(parents=True, exist_ok=True)
-            priv_path = self._keys_dir / "ed25519_signing.pem"
-            pub_path = self._keys_dir / "ed25519_public.pem"
+            priv_path = self._keys_dir / priv_filename
+            pub_path = self._keys_dir / pub_filename
 
             if priv_path.exists():
                 loaded = serialization.load_pem_private_key(priv_path.read_bytes(), password=None)
                 if not isinstance(loaded, Ed25519PrivateKey):
-                    raise ValueError("Stored signing private key is not an Ed25519 key.")
+                    raise ValueError(f"Stored {key_label} is not an Ed25519 key.")
                 priv_key = loaded
             else:
                 priv_key = Ed25519PrivateKey.generate()
@@ -171,14 +185,26 @@ class EnvDevKeyProvider(KeyProvider):
                     format=serialization.PublicFormat.SubjectPublicKeyInfo,
                 )
                 priv_path.write_bytes(priv_pem)
+                _restrict_file_permissions(priv_path)
                 pub_path.write_bytes(pub_pem)
 
         pub_raw = priv_key.public_key().public_bytes(
             encoding=serialization.Encoding.Raw,
             format=serialization.PublicFormat.Raw,
         )
-        key_id = f"ed25519-{hashlib.sha256(pub_raw).hexdigest()[:12]}"
-        self._cached_signing = (key_id, priv_key)
+        key_id = f"{key_id_prefix}-{hashlib.sha256(pub_raw).hexdigest()[:12]}"
+        return key_id, priv_key
+
+    def _load_or_create_signing_keypair(self) -> tuple[str, Ed25519PrivateKey]:
+        if self._cached_signing is None:
+            self._cached_signing = self._load_or_create_ed25519_keypair(
+                configured_pem=self._signing_private_pem,
+                priv_filename="ed25519_signing.pem",
+                pub_filename="ed25519_public.pem",
+                key_id_prefix="ed25519",
+                env_var_name="GHOST_PAPER_SIGNING_PRIVATE_KEY_PEM",
+                key_label="signing private key",
+            )
         return self._cached_signing
 
     def get_signing_key(self) -> tuple[str, Ed25519PrivateKey]:
@@ -199,48 +225,15 @@ class EnvDevKeyProvider(KeyProvider):
         return key_id, pem
 
     def _load_or_create_registry_signing_keypair(self) -> tuple[str, Ed25519PrivateKey]:
-        if self._cached_registry_signing is not None:
-            return self._cached_registry_signing
-
-        priv_key: Ed25519PrivateKey
-        if self._registry_signing_private_pem:
-            loaded = serialization.load_pem_private_key(
-                self._registry_signing_private_pem.encode("utf-8"),
-                password=None,
+        if self._cached_registry_signing is None:
+            self._cached_registry_signing = self._load_or_create_ed25519_keypair(
+                configured_pem=self._registry_signing_private_pem,
+                priv_filename="ed25519_registry_signing.pem",
+                pub_filename="ed25519_registry_public.pem",
+                key_id_prefix="ed25519-reg",
+                env_var_name="GHOST_PAPER_REGISTRY_SIGNING_PRIVATE_KEY_PEM",
+                key_label="registry signing private key",
             )
-            if not isinstance(loaded, Ed25519PrivateKey):
-                raise ValueError("Configured registry signing private key is not an Ed25519 key.")
-            priv_key = loaded
-        else:
-            self._keys_dir.mkdir(parents=True, exist_ok=True)
-            priv_path = self._keys_dir / "ed25519_registry_signing.pem"
-            pub_path = self._keys_dir / "ed25519_registry_public.pem"
-
-            if priv_path.exists():
-                loaded = serialization.load_pem_private_key(priv_path.read_bytes(), password=None)
-                if not isinstance(loaded, Ed25519PrivateKey):
-                    raise ValueError("Stored registry signing private key is not an Ed25519 key.")
-                priv_key = loaded
-            else:
-                priv_key = Ed25519PrivateKey.generate()
-                priv_pem = priv_key.private_bytes(
-                    encoding=serialization.Encoding.PEM,
-                    format=serialization.PrivateFormat.PKCS8,
-                    encryption_algorithm=serialization.NoEncryption(),
-                )
-                pub_pem = priv_key.public_key().public_bytes(
-                    encoding=serialization.Encoding.PEM,
-                    format=serialization.PublicFormat.SubjectPublicKeyInfo,
-                )
-                priv_path.write_bytes(priv_pem)
-                pub_path.write_bytes(pub_pem)
-
-        pub_raw = priv_key.public_key().public_bytes(
-            encoding=serialization.Encoding.Raw,
-            format=serialization.PublicFormat.Raw,
-        )
-        key_id = f"ed25519-reg-{hashlib.sha256(pub_raw).hexdigest()[:12]}"
-        self._cached_registry_signing = (key_id, priv_key)
         return self._cached_registry_signing
 
     def get_registry_signing_key(self) -> tuple[str, Ed25519PrivateKey]:
@@ -265,48 +258,15 @@ class EnvDevKeyProvider(KeyProvider):
         return key_id, pem
 
     def _load_or_create_release_signing_keypair(self) -> tuple[str, Ed25519PrivateKey]:
-        if self._cached_release_signing is not None:
-            return self._cached_release_signing
-
-        priv_key: Ed25519PrivateKey
-        if self._release_signing_private_pem:
-            loaded = serialization.load_pem_private_key(
-                self._release_signing_private_pem.encode("utf-8"),
-                password=None,
+        if self._cached_release_signing is None:
+            self._cached_release_signing = self._load_or_create_ed25519_keypair(
+                configured_pem=self._release_signing_private_pem,
+                priv_filename="ed25519_release_signing.pem",
+                pub_filename="ed25519_release_public.pem",
+                key_id_prefix="ed25519-rel",
+                env_var_name="GHOST_PAPER_RELEASE_AUTHORITY_PRIVATE_KEY_PEM",
+                key_label="release authority key",
             )
-            if not isinstance(loaded, Ed25519PrivateKey):
-                raise ValueError("Configured release authority key is not an Ed25519 key.")
-            priv_key = loaded
-        else:
-            self._keys_dir.mkdir(parents=True, exist_ok=True)
-            priv_path = self._keys_dir / "ed25519_release_signing.pem"
-            pub_path = self._keys_dir / "ed25519_release_public.pem"
-
-            if priv_path.exists():
-                loaded = serialization.load_pem_private_key(priv_path.read_bytes(), password=None)
-                if not isinstance(loaded, Ed25519PrivateKey):
-                    raise ValueError("Stored release authority key is not an Ed25519 key.")
-                priv_key = loaded
-            else:
-                priv_key = Ed25519PrivateKey.generate()
-                priv_pem = priv_key.private_bytes(
-                    encoding=serialization.Encoding.PEM,
-                    format=serialization.PrivateFormat.PKCS8,
-                    encryption_algorithm=serialization.NoEncryption(),
-                )
-                pub_pem = priv_key.public_key().public_bytes(
-                    encoding=serialization.Encoding.PEM,
-                    format=serialization.PublicFormat.SubjectPublicKeyInfo,
-                )
-                priv_path.write_bytes(priv_pem)
-                pub_path.write_bytes(pub_pem)
-
-        pub_raw = priv_key.public_key().public_bytes(
-            encoding=serialization.Encoding.Raw,
-            format=serialization.PublicFormat.Raw,
-        )
-        key_id = f"ed25519-rel-{hashlib.sha256(pub_raw).hexdigest()[:12]}"
-        self._cached_release_signing = (key_id, priv_key)
         return self._cached_release_signing
 
     def get_release_signing_key(self) -> tuple[str, Ed25519PrivateKey]:
@@ -352,6 +312,12 @@ _default_provider: KeyProvider | None = None
 
 def get_key_provider() -> KeyProvider:
     global _default_provider
-    if _default_provider is None:
+    if _default_provider is None or (
+        isinstance(_default_provider, EnvDevKeyProvider)
+        and (
+            _default_provider._keys_dir != Path(settings.signing_keys_dir)
+            or _default_provider._is_production != settings.is_production
+        )
+    ):
         _default_provider = EnvDevKeyProvider()
     return _default_provider

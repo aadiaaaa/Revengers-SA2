@@ -459,7 +459,7 @@ export function RegistryPage() {
                   required
                   value={adminToken}
                   onChange={(e) => setAdminToken(e.target.value)}
-                  placeholder="Enter admin token"
+                  placeholder="Enter token (dev: backend/.keys/dev_admin_token.txt)"
                   className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 font-mono text-xs"
                 />
               </div>

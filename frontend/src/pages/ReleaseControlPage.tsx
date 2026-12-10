@@ -301,9 +301,9 @@ export function ReleaseControlPage() {
               type="password"
               value={adminToken}
               onChange={(e) => setAdminToken(e.target.value)}
-              placeholder="Custodian Admin Token"
+              placeholder="Admin Token (dev: .keys/dev_admin_token.txt)"
               aria-label="Custodian Admin Token"
-              className="w-44 text-xs font-mono focus:outline-none"
+              className="w-56 text-xs font-mono focus:outline-none"
             />
           </div>
           <button

@@ -247,7 +247,7 @@ def test_500_centre_merkle_registry_commit_and_all_500_proofs(client: TestClient
     # Authorized commit succeeds
     resp = client.post(
         "/api/registry",
-        headers={"X-Admin-Token": settings.admin_api_token},
+        headers={"X-Admin-Token": settings.resolve_admin_api_token()},
         json={"exam_id": exam_id, "job_id": job_id, "initiated_by": "test-custodian"},
     )
     assert resp.status_code == 201, resp.text
@@ -260,7 +260,7 @@ def test_500_centre_merkle_registry_commit_and_all_500_proofs(client: TestClient
     # Silent overwrite without create_new_version is rejected
     conflict = client.post(
         "/api/registry",
-        headers={"X-Admin-Token": settings.admin_api_token},
+        headers={"X-Admin-Token": settings.resolve_admin_api_token()},
         json={"exam_id": exam_id, "job_id": job_id, "create_new_version": False},
     )
     assert conflict.status_code == 409
@@ -399,7 +399,7 @@ def test_historical_registry_version_preservation_and_correction(client: TestCli
     # Attempting new version without correction_reason must fail (422)
     no_reason = client.post(
         "/api/registry",
-        headers={"X-Admin-Token": settings.admin_api_token},
+        headers={"X-Admin-Token": settings.resolve_admin_api_token()},
         json={"exam_id": exam_id, "job_id": job_id, "create_new_version": True, "correction_reason": ""},
     )
     assert no_reason.status_code == 422
@@ -407,7 +407,7 @@ def test_historical_registry_version_preservation_and_correction(client: TestCli
     # Commit v2 with valid correction_reason
     v2_resp = client.post(
         "/api/registry",
-        headers={"X-Admin-Token": settings.admin_api_token},
+        headers={"X-Admin-Token": settings.resolve_admin_api_token()},
         json={
             "exam_id": exam_id,
             "job_id": job_id,

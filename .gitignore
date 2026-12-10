@@ -1,3 +1,16 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+**/.keys/
+**/.packages/
+**/.commitments/
+**/.centre_vaults/
+*.pem
+*.key
+*.p12
+*.pfx
+
 # Python / Backend
 .venv/
 __pycache__/
@@ -5,13 +18,12 @@ __pycache__/
 .pytest_cache/
 backend/.pgdata/
 backend/.pgdata.log
-backend/.packages/
-backend/.keys/
-backend/.commitments/
-backend/.centre_vaults/
-backend/.env
+*.db
+*.sqlite
+*.sqlite3
+*.dump
 
 # Frontend
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
+node_modules/
+dist/
+.vite/

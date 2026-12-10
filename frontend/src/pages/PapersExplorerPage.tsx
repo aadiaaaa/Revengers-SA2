@@ -38,7 +38,7 @@ export function PapersExplorerPage() {
     setLoading(true);
     setError(null);
     try {
-      const [res, cStat] = await Promise.all([
+      const [papersResult, cryptoResult] = await Promise.allSettled([
         api.listPapers({
           job_id: jobId || undefined,
           search: search || undefined,
@@ -50,10 +50,21 @@ export function PapersExplorerPage() {
         }),
         api.getCryptoStatus({ job_id: jobId ? Number(jobId) : undefined }),
       ]);
-      setPapers(res.items);
-      setTotal(res.total);
-      setTotalPages(res.total_pages);
-      setCryptoStatus(cStat);
+
+      if (papersResult.status === 'fulfilled') {
+        setPapers(papersResult.value.items);
+        setTotal(papersResult.value.total);
+        setTotalPages(papersResult.value.total_pages);
+      } else {
+        throw papersResult.reason;
+      }
+
+      if (cryptoResult.status === 'fulfilled') {
+        setCryptoStatus(cryptoResult.value);
+      } else {
+        // Non-blocking: crypto custody banner should never hide persisted centre papers
+        setCryptoStatus(null);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load centre papers.');
     } finally {

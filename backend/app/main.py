@@ -25,6 +25,14 @@ def run_alembic_migrations(database_url: str) -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    settings.validate_runtime_security()
+    if settings.is_production:
+        logger.info("Production security configuration verified from environment.")
+    else:
+        logger.info(
+            "Development security secrets ready under %s (secrets are never logged).",
+            settings.signing_keys_dir,
+        )
     db_url = resolve_database_url()
     init_engine(db_url)
     run_alembic_migrations(db_url)

@@ -1,9 +1,60 @@
+from __future__ import annotations
+
+import os
 from pathlib import Path
+import secrets
+from typing import Callable
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+DEV_MASTER_SECRET_FILENAME = "dev_master_secret.key"
+DEV_ADMIN_TOKEN_FILENAME = "dev_admin_token.txt"
+
+
+def _restrict_file_permissions(path: Path) -> None:
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def _resolve_or_generate_dev_secret(
+    configured_value: str | None,
+    filename: str,
+    keys_dir: str | Path,
+    generator: Callable[[], str],
+    env_var_name: str,
+    min_bytes: int,
+    is_production: bool,
+) -> str:
+    if configured_value is not None and configured_value.strip():
+        val = configured_value.strip()
+        if len(val.encode("utf-8")) < min_bytes:
+            raise RuntimeError(f"{env_var_name} must be at least {min_bytes} bytes.")
+        return val
+
+    if is_production:
+        raise RuntimeError(
+            f"Missing required production secret {env_var_name}. "
+            "Automatic fallback secret generation is disabled in production mode."
+        )
+
+    target_dir = Path(keys_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    secret_path = target_dir / filename
+    if secret_path.exists():
+        existing = secret_path.read_text(encoding="utf-8").strip()
+        if len(existing.encode("utf-8")) >= min_bytes:
+            return existing
+
+    generated = generator()
+    secret_path.write_text(generated + "\n", encoding="utf-8")
+    _restrict_file_permissions(secret_path)
+    return generated
 
 
 class Settings(BaseSettings):
@@ -11,18 +62,23 @@ class Settings(BaseSettings):
         env_file=str(BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
+    environment: str = Field(
+        default="development",
+        validation_alias="GHOST_PAPER_ENV",
+    )
     app_name: str = "Ghost Paper 2.0 — Paper Factory & Cryptographic Vault"
     database_url: str | None = None
     database_name: str = "ghost_paper"
     pg_data_dir: str = str(BACKEND_DIR / ".pgdata")
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # Feature 2 — Development key management & isolated package storage
-    # In production, replace EnvDevKeyProvider with a hardware KMS/HSM implementation.
-    ghost_paper_master_secret: str = Field(
-        default="ghost-paper-2.0-dev-master-secret-do-not-use-in-prod-7f9a4c",
+    # Feature 2 — Key management & isolated package storage
+    # In production (GHOST_PAPER_ENV=production), set all secrets/keys explicitly via env or KMS/HSM.
+    ghost_paper_master_secret: str | None = Field(
+        default=None,
         validation_alias="GHOST_PAPER_MASTER_SECRET",
     )
     ghost_paper_signing_private_key_pem: str | None = Field(
@@ -38,8 +94,8 @@ class Settings(BaseSettings):
         validation_alias="GHOST_PAPER_REGISTRY_SIGNING_PRIVATE_KEY_PEM",
     )
     commitment_archive_dir: str = str(BACKEND_DIR / ".commitments")
-    admin_api_token: str = Field(
-        default="ghost-paper-dev-admin-token",
+    admin_api_token: str | None = Field(
+        default=None,
         validation_alias="GHOST_PAPER_ADMIN_TOKEN",
     )
 
@@ -52,8 +108,71 @@ class Settings(BaseSettings):
     centre_vaults_dir: str = str(BACKEND_DIR / ".centre_vaults")
 
     @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() in {"prod", "production"}
+
+    @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    def resolve_master_secret(self) -> str:
+        return _resolve_or_generate_dev_secret(
+            configured_value=self.ghost_paper_master_secret,
+            filename=DEV_MASTER_SECRET_FILENAME,
+            keys_dir=self.signing_keys_dir,
+            generator=lambda: secrets.token_hex(32),
+            env_var_name="GHOST_PAPER_MASTER_SECRET",
+            min_bytes=32 if self.is_production else 16,
+            is_production=self.is_production,
+        )
+
+    def resolve_admin_api_token(self) -> str:
+        return _resolve_or_generate_dev_secret(
+            configured_value=self.admin_api_token,
+            filename=DEV_ADMIN_TOKEN_FILENAME,
+            keys_dir=self.signing_keys_dir,
+            generator=lambda: secrets.token_urlsafe(32),
+            env_var_name="GHOST_PAPER_ADMIN_TOKEN",
+            min_bytes=24 if self.is_production else 16,
+            is_production=self.is_production,
+        )
+
+    def validate_runtime_security(self) -> None:
+        if self.is_production:
+            errors: list[str] = []
+            for label, val, min_bytes in [
+                ("GHOST_PAPER_MASTER_SECRET", self.ghost_paper_master_secret, 32),
+                ("GHOST_PAPER_ADMIN_TOKEN", self.admin_api_token, 24),
+            ]:
+                if not val or not val.strip():
+                    errors.append(f"{label} is missing")
+                elif len(val.strip().encode("utf-8")) < min_bytes:
+                    errors.append(f"{label} must be at least {min_bytes} bytes")
+
+            for pem_var, pem_val in [
+                ("GHOST_PAPER_SIGNING_PRIVATE_KEY_PEM", self.ghost_paper_signing_private_key_pem),
+                (
+                    "GHOST_PAPER_REGISTRY_SIGNING_PRIVATE_KEY_PEM",
+                    self.ghost_paper_registry_signing_private_key_pem,
+                ),
+                (
+                    "GHOST_PAPER_RELEASE_AUTHORITY_PRIVATE_KEY_PEM",
+                    self.ghost_paper_release_authority_private_key_pem,
+                ),
+            ]:
+                if not pem_val or not pem_val.strip():
+                    errors.append(f"{pem_var} is missing")
+
+            if errors:
+                raise RuntimeError(
+                    "Production startup aborted due to missing/invalid security configuration: "
+                    + "; ".join(errors)
+                )
+            return
+
+        # Development / test mode: ensure cryptographically random local secrets exist in ignored .keys/
+        self.resolve_master_secret()
+        self.resolve_admin_api_token()
 
 
 settings = Settings()

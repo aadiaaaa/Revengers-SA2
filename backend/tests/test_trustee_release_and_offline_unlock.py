@@ -78,7 +78,7 @@ def _setup_pipeline_through_feature_3(client: TestClient) -> tuple[int, int, int
 
     reg_resp = client.post(
         "/api/registry",
-        headers={"X-Admin-Token": settings.admin_api_token},
+        headers={"X-Admin-Token": settings.resolve_admin_api_token()},
         json={"exam_id": exam_id, "job_id": job_id, "initiated_by": "test-custodian"},
     )
     assert reg_resp.status_code == 201, reg_resp.text
@@ -136,7 +136,7 @@ def test_compact_binary_token_exact_size_and_verification() -> None:
 
 def test_trustee_quorum_validation_and_rejection_rules(client: TestClient) -> None:
     exam_id, _, reg_id = _setup_pipeline_through_feature_3(client)
-    headers = {"X-Admin-Token": settings.admin_api_token}
+    headers = {"X-Admin-Token": settings.resolve_admin_api_token()}
 
     # Bootstrap 5 trustees
     tr_resp = client.post("/api/release/trustees/bootstrap", headers=headers)
@@ -257,7 +257,7 @@ def test_trustee_quorum_validation_and_rejection_rules(client: TestClient) -> No
 
 def test_500_centres_offline_prestage_unlock_replay_and_tamper_protection(client: TestClient) -> None:
     exam_id, _, reg_id = _setup_pipeline_through_feature_3(client)
-    headers = {"X-Admin-Token": settings.admin_api_token}
+    headers = {"X-Admin-Token": settings.resolve_admin_api_token()}
 
     # Verify centre split: 400 online + 100 offline
     dash = client.get("/api/release/centres").json()
@@ -284,7 +284,7 @@ def test_500_centres_offline_prestage_unlock_replay_and_tamper_protection(client
     assert len(all_tokens) == 500
     assert all(tk["token_byte_length"] == 178 for tk in all_tokens)
     tokens_dump = json.dumps(all_tokens)
-    assert settings.ghost_paper_master_secret not in tokens_dump
+    assert settings.resolve_master_secret() not in tokens_dump
     assert "correct_option" not in tokens_dump
 
     online_tokens = [tk for tk in all_tokens if tk["connectivity_mode"] == "online"]
@@ -306,7 +306,7 @@ def test_500_centres_offline_prestage_unlock_replay_and_tamper_protection(client
         envelopes = db.scalars(select(CentreKeyEnvelope).where(CentreKeyEnvelope.registry_id == reg_id)).all()
         assert len(envelopes) == 500
         # Ensure wrapped ciphertext differs from raw key & master secret absent
-        assert all(settings.ghost_paper_master_secret not in json.dumps(e.binding_aad) for e in envelopes)
+        assert all(settings.resolve_master_secret() not in json.dumps(e.binding_aad) for e in envelopes)
 
     # --- A. Unlock ALL 100 OFFLINE centres locally with ZERO DB/internet calls ---
     for tk in offline_tokens:
@@ -466,7 +466,7 @@ def test_500_centres_offline_prestage_unlock_replay_and_tamper_protection(client
     assert on_data["receipt"]["mode"] == "online"
     assert "questions_payload" not in on_data
     assert "answer_key_payload" not in on_data
-    assert settings.ghost_paper_master_secret not in json.dumps(on_data)
+    assert settings.resolve_master_secret() not in json.dumps(on_data)
 
     # Online replay rejected (422)
     on_replay = client.post(

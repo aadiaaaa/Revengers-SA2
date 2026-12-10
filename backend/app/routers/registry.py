@@ -67,7 +67,8 @@ def require_admin_custodian(
             detail="Administrative authorization token required.",
         )
 
-    if not hmac.compare_digest(token, settings.admin_api_token):
+    expected_token = settings.resolve_admin_api_token()
+    if not hmac.compare_digest(token, expected_token):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid administrative authorization token.",
