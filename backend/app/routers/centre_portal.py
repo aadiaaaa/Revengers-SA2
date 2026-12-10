@@ -1184,3 +1184,67 @@ def acknowledge_own_centre_capsule(
         )
     except CapsuleValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+# --- Stage 7: Duress PIN & Two-Person Local Unlock Co-Signing ---
+
+
+class CentreDuressPinIn(BaseModel):
+    duress_pin: str = Field(min_length=6, max_length=64)
+
+
+class CentreCosignInitiateIn(BaseModel):
+    exam_id: int
+    paper_id: int
+    paper_version: int = 1
+    pin_or_password: str = Field(min_length=4, max_length=128)
+    ttl_seconds: int = Field(default=900, ge=60, le=3600)
+
+
+@router.post("/security/duress-pin")
+def configure_centre_duress_pin(
+    payload: CentreDuressPinIn,
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.duress_cosign import set_user_duress_pin
+
+    if ctx.user is None:
+        raise HTTPException(status_code=401, detail="Authenticated CENTRE_ADMIN user required.")
+    return set_user_duress_pin(db, user=ctx.user, duress_pin=payload.duress_pin)
+
+
+@router.get("/unlock-cosign/status")
+def get_centre_cosign_status(
+    centre_id: int | None = Query(default=None),
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    from app.services.duress_cosign import list_centre_cosign_sessions
+
+    centre = _assert_own_centre(db, ctx, centre_id)
+    return list_centre_cosign_sessions(db, centre_id=centre.id)
+
+
+@router.post("/unlock-cosign/initiate", status_code=status.HTTP_201_CREATED)
+def initiate_centre_unlock_cosign(
+    payload: CentreCosignInitiateIn,
+    centre_id: int | None = Query(default=None),
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.duress_cosign import initiate_cosign_unlock
+
+    centre = _assert_own_centre(db, ctx, centre_id)
+    if ctx.user is None:
+        raise HTTPException(status_code=401, detail="Authenticated CENTRE_ADMIN user required.")
+    return initiate_cosign_unlock(
+        db,
+        centre_admin_user=ctx.user,
+        centre_id=centre.id,
+        exam_id=payload.exam_id,
+        paper_id=payload.paper_id,
+        paper_version=payload.paper_version,
+        pin_or_password=payload.pin_or_password,
+        ttl_seconds=payload.ttl_seconds,
+    )

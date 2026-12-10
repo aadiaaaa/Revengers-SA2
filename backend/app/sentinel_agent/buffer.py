@@ -382,6 +382,18 @@ class LocalSentinelBuffer:
             ).fetchone()
             return row is not None
 
+    def is_cosign_consumed(self, cosign_sha256: str) -> bool:
+        return self.is_capsule_consumed(f"COSIGN:{cosign_sha256}")
+
+    def record_cosign_consumed(self, cosign_sha256: str, epoch: int = 0) -> None:
+        now_iso = utc_now().isoformat(timespec="microseconds")
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO consumed_capsules(capsule_sha256, epoch, consumed_at) VALUES(?, ?, ?)",
+                (f"COSIGN:{cosign_sha256}", int(epoch), now_iso),
+            )
+            conn.commit()
+
     def record_capsule_unlock(self, *, capsule_sha256: str, epoch: int, trusted_ts: int) -> None:
         now_iso = utc_now().isoformat(timespec="microseconds")
         with self._connect() as conn:

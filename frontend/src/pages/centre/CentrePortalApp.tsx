@@ -83,6 +83,9 @@ export function CentrePortalApp({
   const [sentinelStatus, setSentinelStatus] = useState<CentreSentinelStatusResponse | null>(null);
   const [regenJobs, setRegenJobs] = useState<RegenerationJobItem[]>([]);
   const [smsCapsules, setSmsCapsules] = useState<SmsReleaseCapsuleItem[]>([]);
+  const [cosignSessions, setCosignSessions] = useState<any[]>([]);
+  const [duressPinInput, setDuressPinInput] = useState('');
+  const [cosignForm, setCosignForm] = useState({ exam_id: '', paper_id: '', paper_version: '1', pin_or_password: '' });
   const [ackJob, setAckJob] = useState<RegenerationJobItem | null>(null);
   const [ackForm, setAckForm] = useState({
     device_uid: '',
@@ -106,7 +109,7 @@ export function CentrePortalApp({
   const [devForm, setDevForm] = useState({ device_code: '', device_type: 'proctor_terminal', hostname: '', ip_address: '10.10.1.50' });
 
   const loadAll = useCallback(async () => {
-    const [ov, inv, st, ex, se, dv, pk, cp, inc, au, snt, rgn, capRes] = await Promise.all([
+    const [ov, inv, st, ex, se, dv, pk, cp, inc, au, snt, rgn, capRes, csRows] = await Promise.all([
       centreApi.getOverview(),
       centreApi.listInvigilators(),
       centreApi.listStudents(),
@@ -120,6 +123,7 @@ export function CentrePortalApp({
       centreApi.getSentinelStatus().catch(() => null),
       centreApi.listRegenerationJobs().catch(() => []),
       centreApi.listCapsules().catch(() => ({ centre_id: 0, centre_code: '', capsules: [] })),
+      centreApi.listCosignSessions().catch(() => []),
     ]);
     setOverview(ov);
     setInvigilators(inv);
@@ -134,6 +138,15 @@ export function CentrePortalApp({
     setSentinelStatus(snt);
     setRegenJobs(rgn);
     setSmsCapsules(capRes.capsules);
+    setCosignSessions(csRows);
+    if (!cosignForm.paper_id && cp.length > 0) {
+      setCosignForm((p) => ({
+        ...p,
+        exam_id: String(cp[0].exam_id),
+        paper_id: String(cp[0].paper_id),
+        paper_version: '1',
+      }));
+    }
     if (!sessForm.exam_id && ex.length > 0) setSessForm((p) => ({ ...p, exam_id: String(ex[0].id) }));
     if (!assignForm.session_id && se.length > 0) setAssignForm((p) => ({ ...p, session_id: String(se[0].id) }));
     if (!assignForm.student_id && st.length > 0) setAssignForm((p) => ({ ...p, student_id: String(st[0].id) }));
@@ -725,6 +738,120 @@ export function CentrePortalApp({
                     )}
                   </TableBody>
                 </Table>
+              </div>
+
+              {/* Stage 7: Two-Person Unlock Co-Signing & Silent Duress PIN */}
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setMsg(null);
+                    try {
+                      const res = await centreApi.initiateCosignUnlock({
+                        exam_id: Number(cosignForm.exam_id),
+                        paper_id: Number(cosignForm.paper_id),
+                        paper_version: Number(cosignForm.paper_version || 1),
+                        pin_or_password: cosignForm.pin_or_password,
+                      });
+                      setCosignForm((p) => ({ ...p, pin_or_password: '' }));
+                      setMsg({
+                        tone: 'pass',
+                        text: `Unlock co-sign session ${res.session_code} initiated. Awaiting assigned Invigilator approval.`,
+                      });
+                      await loadAll();
+                    } catch (err) {
+                      setMsg({ tone: 'fail', text: err instanceof Error ? err.message : 'Unable to initiate co-sign session.' });
+                    }
+                  }}
+                  className="gp-card p-5 space-y-3"
+                >
+                  <div className="text-sm font-semibold text-foreground">
+                    Initiate Two-Person Unlock Co-Sign ({cosignSessions.length})
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Requires both CENTRE_ADMIN authentication and assigned INVIGILATOR co-sign before offline or local capsule unlock.
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <input
+                      required
+                      placeholder="Exam ID"
+                      value={cosignForm.exam_id}
+                      onChange={(e) => setCosignForm({ ...cosignForm, exam_id: e.target.value })}
+                      className="gp-input px-3 py-1.5 text-xs"
+                    />
+                    <input
+                      required
+                      placeholder="Paper ID"
+                      value={cosignForm.paper_id}
+                      onChange={(e) => setCosignForm({ ...cosignForm, paper_id: e.target.value })}
+                      className="gp-input px-3 py-1.5 text-xs"
+                    />
+                    <input
+                      required
+                      type="password"
+                      placeholder="Admin Password / PIN"
+                      value={cosignForm.pin_or_password}
+                      onChange={(e) => setCosignForm({ ...cosignForm, pin_or_password: e.target.value })}
+                      className="gp-input px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                  <button type="submit" className="gp-btn-primary px-3 py-1.5 text-xs cursor-pointer">
+                    Initiate Unlock Session
+                  </button>
+                  {cosignSessions.slice(0, 4).map((cs) => (
+                    <div key={cs.session_code} className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-xs">
+                      <span className="font-mono font-semibold text-foreground">{cs.session_code}</span>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge size="sm" status={mapStatusVariant(cs.status)} label={cs.status.toUpperCase()} />
+                        {cs.cosign_bundle && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(JSON.stringify(cs.cosign_bundle));
+                              setMsg({ tone: 'pass', text: `Copied offline co-sign bundle for ${cs.session_code}.` });
+                            }}
+                          >
+                            Copy Bundle
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </form>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setMsg(null);
+                    try {
+                      await centreApi.setDuressPin(duressPinInput);
+                      setDuressPinInput('');
+                      setMsg({ tone: 'pass', text: 'Duress PIN stored cleanly using scrypt.' });
+                    } catch (err) {
+                      setMsg({ tone: 'fail', text: err instanceof Error ? err.message : 'Unable to save duress PIN.' });
+                    }
+                  }}
+                  className="gp-card p-5 space-y-3"
+                >
+                  <div className="text-sm font-semibold text-foreground">Emergency Duress PIN Configuration</div>
+                  <p className="text-xs text-muted-foreground">
+                    Configure an alternate emergency PIN (at least 6 characters, distinct from your login password) stored strictly as a salted scrypt hash.
+                  </p>
+                  <input
+                    required
+                    minLength={6}
+                    type="password"
+                    placeholder="New Duress PIN (min 6 chars)"
+                    value={duressPinInput}
+                    onChange={(e) => setDuressPinInput(e.target.value)}
+                    className="gp-input w-full px-3 py-1.5 text-xs"
+                  />
+                  <button type="submit" className="gp-btn-primary px-3 py-1.5 text-xs cursor-pointer">
+                    Save Duress PIN
+                  </button>
+                </form>
               </div>
             </div>
           }

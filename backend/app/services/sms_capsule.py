@@ -1067,6 +1067,8 @@ def unlock_centre_package_with_capsule_locally(
     vaults_dir: str | Path | None = None,
     now_override: datetime | None = None,
     two_person_verified: bool = True,
+    cosign_bundle: dict[str, Any] | None = None,
+    require_cosign: bool = False,
     device_uid: str | None = None,
 ) -> dict[str, Any]:
     """
@@ -1187,9 +1189,27 @@ def unlock_centre_package_with_capsule_locally(
     if decrypted_paper.get("question_set_hash") != manifest.get("question_set_hash"):
         raise CapsuleValidationError("Decrypted paper question_set_hash failed manifest integrity check.")
 
-    # Step 14: Optional two-person gate
-    if not two_person_verified:
-        raise CapsuleValidationError("Two-person centre authorization required prior to final unlock.")
+    # Step 14: Two-person gate — verify signed single-use co-sign bundle offline when supplied or required
+    cosign_token_sha256: str | None = None
+    if cosign_bundle is not None:
+        from app.services.duress_cosign import verify_and_consume_cosign_bundle_locally
+
+        try:
+            cosign_token_sha256 = verify_and_consume_cosign_bundle_locally(
+                cosign_bundle=cosign_bundle,
+                centre_id=parsed.centre_id,
+                exam_id=parsed.exam_id,
+                paper_id=parsed.paper_id,
+                paper_version=parsed.paper_version,
+                authority_pub_obj=manifest_pub_obj,
+                buf=buf,
+                now_ts=now_ts,
+                epoch=parsed.epoch,
+            )
+        except ValueError as exc:
+            raise CapsuleValidationError(str(exc)) from exc
+    elif require_cosign or not two_person_verified:
+        raise CapsuleValidationError("Two-person centre authorization (CENTRE_ADMIN + INVIGILATOR co-sign) required prior to final unlock.")
 
     # Step 15–16: Persist unlocked local state, epoch, clock floor, replay hash & signed SQLite event
     buf.record_capsule_unlock(

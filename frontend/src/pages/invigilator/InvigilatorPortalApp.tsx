@@ -54,6 +54,8 @@ export function InvigilatorPortalApp({
   const [students, setStudents] = useState<any[]>([]);
   const [incidents, setIncidents] = useState<any[]>([]);
   const [sentinelAlerts, setSentinelAlerts] = useState<InvigilatorSentinelAlert[]>([]);
+  const [cosignSessions, setCosignSessions] = useState<any[]>([]);
+  const [cosignPwd, setCosignPwd] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
 
   const [incForm, setIncForm] = useState({
@@ -70,18 +72,20 @@ export function InvigilatorPortalApp({
   >(null);
 
   const loadAll = useCallback(async () => {
-    const [ov, se, st, inc, sntAlerts] = await Promise.all([
+    const [ov, se, st, inc, sntAlerts, csList] = await Promise.all([
       invigilatorApi.getOverview(),
       invigilatorApi.listSessions(),
       invigilatorApi.listStudents(),
       invigilatorApi.listIncidents(),
       invigilatorApi.listSentinelAlerts().catch(() => []),
+      invigilatorApi.listCosignSessions().catch(() => []),
     ]);
     setOverview(ov);
     setSessions(se);
     setStudents(st);
     setIncidents(inc);
     setSentinelAlerts(sntAlerts);
+    setCosignSessions(csList);
   }, []);
 
   useEffect(() => {
@@ -227,6 +231,58 @@ export function InvigilatorPortalApp({
                             status={al.severity === 'critical' ? 'failed' : 'pending'}
                             label={al.severity.toUpperCase()}
                           />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {cosignSessions.length > 0 && (
+                  <div className="gp-card p-5 space-y-3">
+                    <div className="text-sm font-semibold text-foreground">
+                      Two-Person Unlock Co-Sign Requests ({cosignSessions.length})
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="password"
+                        placeholder="Confirm Invigilator Password to Co-Sign"
+                        value={cosignPwd}
+                        onChange={(e) => setCosignPwd(e.target.value)}
+                        className="gp-input w-72 px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      {cosignSessions.slice(0, 5).map((cs) => (
+                        <div key={cs.session_code} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3.5 py-2.5 text-xs">
+                          <div className="font-mono">
+                            <span className="font-semibold text-foreground">{cs.session_code}</span>
+                            <span className="ml-2 text-muted-foreground">Paper #{cs.paper_id} v{cs.paper_version}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <StatusBadge size="sm" status={mapStatusVariant(cs.status)} label={cs.status.toUpperCase()} />
+                            {cs.status === 'pending_invigilator' && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={async () => {
+                                  if (!cosignPwd) {
+                                    setMsg('Enter your invigilator password above first.');
+                                    return;
+                                  }
+                                  try {
+                                    await invigilatorApi.approveCosignSession(cs.session_code, cosignPwd);
+                                    setCosignPwd('');
+                                    setMsg(`Co-signed unlock session ${cs.session_code}.`);
+                                    await loadAll();
+                                  } catch (err) {
+                                    setMsg(err instanceof Error ? err.message : 'Co-sign approval failed.');
+                                  }
+                                }}
+                              >
+                                Co-Sign Unlock
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>

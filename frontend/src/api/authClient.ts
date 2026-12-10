@@ -446,6 +446,23 @@ export const centreApi = {
       method: 'POST',
       body: JSON.stringify({ device_uid: deviceUid ?? null }),
     }),
+  setDuressPin: (duressPin: string) =>
+    portalFetch<{ configured: boolean; username: string }>('/centre/security/duress-pin', {
+      method: 'POST',
+      body: JSON.stringify({ duress_pin: duressPin }),
+    }),
+  listCosignSessions: () => portalFetch<any[]>('/centre/unlock-cosign/status'),
+  initiateCosignUnlock: (body: {
+    exam_id: number;
+    paper_id: number;
+    paper_version?: number;
+    pin_or_password: string;
+    ttl_seconds?: number;
+  }) =>
+    portalFetch<any>('/centre/unlock-cosign/initiate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };
 
 export const invigilatorApi = {
@@ -509,6 +526,12 @@ export const invigilatorApi = {
     description: string;
   }) => portalFetch('/invigilator/incidents', { method: 'POST', body: JSON.stringify(body) }),
   listSentinelAlerts: () => portalFetch<InvigilatorSentinelAlert[]>('/invigilator/sentinel/alerts'),
+  listCosignSessions: () => portalFetch<any[]>('/invigilator/unlock-cosign/sessions'),
+  approveCosignSession: (sessionCode: string, password: string) =>
+    portalFetch<any>('/invigilator/unlock-cosign/approve', {
+      method: 'POST',
+      body: JSON.stringify({ session_code: sessionCode, password }),
+    }),
 };
 
 export const studentApi = {

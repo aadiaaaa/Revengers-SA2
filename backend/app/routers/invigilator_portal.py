@@ -315,3 +315,37 @@ def get_invigilator_critical_sentinel_alerts(
 ) -> list[dict[str, Any]]:
     assert ctx.invigilator is not None
     return list_invigilator_critical_alerts(db, centre_id=ctx.invigilator.centre_id)
+
+
+class InvigilatorCosignApproveIn(BaseModel):
+    session_code: str = Field(min_length=4, max_length=64)
+    password: str = Field(min_length=4, max_length=128)
+
+
+@router.get("/unlock-cosign/sessions")
+def list_invigilator_cosign_sessions(
+    ctx: AuthContext = Depends(require_invigilator_ctx),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    from app.services.duress_cosign import list_centre_cosign_sessions
+
+    assert ctx.invigilator is not None
+    return list_centre_cosign_sessions(db, centre_id=ctx.invigilator.centre_id)
+
+
+@router.post("/unlock-cosign/approve")
+def approve_cosign_unlock_as_invigilator(
+    payload: InvigilatorCosignApproveIn,
+    ctx: AuthContext = Depends(require_invigilator_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.duress_cosign import approve_invigilator_cosign
+
+    if ctx.user is None:
+        raise HTTPException(status_code=401, detail="Authenticated INVIGILATOR user required.")
+    return approve_invigilator_cosign(
+        db,
+        session_code=payload.session_code,
+        invigilator_user=ctx.user,
+        invigilator_password=payload.password,
+    )

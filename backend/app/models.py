@@ -821,6 +821,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(180), unique=True, nullable=False, index=True)
     full_name: Mapped[str] = mapped_column(String(140), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    duress_pin_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     role_id: Mapped[int] = mapped_column(Integer, ForeignKey("roles.id", ondelete="RESTRICT"), nullable=False)
     role_code: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
@@ -2369,3 +2370,41 @@ class WatermarkSessionToken(Base):
     payload_sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     hmac_tag_hex: Mapped[str] = mapped_column(String(16), nullable=False)
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Stage 7: Two-Person Local Unlock Co-Sign & Silent Duress PIN
+# ---------------------------------------------------------------------------
+class CentreUnlockCosignSession(Base):
+    __tablename__ = "centre_unlock_cosign_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending_invigilator', 'approved', 'consumed', 'expired')",
+            name="ck_cosign_unlock_status",
+        ),
+        Index("ix_cosign_unlock_centre_status", "centre_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False)
+    paper_id: Mapped[int] = mapped_column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    paper_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    challenge_nonce: Mapped[str] = mapped_column(String(64), nullable=False)
+    centre_admin_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    invigilator_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    centre_admin_signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    invigilator_signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cosign_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    cosign_bundle_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    duress_triggered: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    consumed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending_invigilator")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
