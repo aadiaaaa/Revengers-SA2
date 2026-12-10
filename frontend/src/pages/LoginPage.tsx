@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { CleanMinimalSignIn } from '@/components/ui/clean-minimal-sign-in';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { authApi } from '../api/authClient';
@@ -261,7 +262,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
       </aside>
 
       {/* Right clean-minimal sign-in card */}
-      <main className="flex flex-1 items-center justify-center px-4 py-10 sm:px-8 lg:col-span-7">
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-10 sm:px-8 lg:col-span-7">
         <CleanMinimalSignIn
           title={resetMode ? 'Account Password Reset' : 'Sign in to Ghost Paper 2.0'}
           subtitle={
@@ -288,6 +289,12 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
           forgotPasswordLabel="Forgot password?"
           customBody={resetBody}
         />
+        <Link
+          to="/whistleblower"
+          className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+        >
+          Report a suspected leak anonymously (Whistleblower Portal)
+        </Link>
       </main>
     </div>
   );

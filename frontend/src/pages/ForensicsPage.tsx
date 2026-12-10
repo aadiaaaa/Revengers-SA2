@@ -758,6 +758,16 @@ export function ForensicsPage({ isInvestigatorOnly = false }: { isInvestigatorOn
                     variant="outline"
                     size="sm"
                     disabled={mutating}
+                    onClick={() => void api.downloadForensicOfflineBundle(detail.case.id, detail.case.case_code)}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Offline Verifiable Bundle (.zip)
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={mutating}
                     onClick={() => void handleCollect()}
                   >
                     <RefreshCw className="h-3.5 w-3.5" />

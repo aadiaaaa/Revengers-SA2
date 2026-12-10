@@ -46,6 +46,7 @@ from app.routers import (
     traceability,
     trustee,
     watermark,
+    whistleblower,
 )
 from app.services.rbac_service import ensure_roles_and_permissions, seed_dev_rbac_accounts
 
@@ -123,6 +124,7 @@ app.include_router(pulse.router)
 app.include_router(exposure.router)
 app.include_router(radar.router)
 app.include_router(watermark.router)
+app.include_router(whistleblower.router)
 app.include_router(auth_router.router)
 app.include_router(admin_users.router)
 app.include_router(setter_portal.router)

@@ -35,6 +35,7 @@ import { SettersPage } from './pages/SettersPage';
 import { StudentPortalApp } from './pages/student/StudentPortalApp';
 import { TopicsPage } from './pages/TopicsPage';
 import { TrusteePortalApp } from './pages/trustee/TrusteePortalApp';
+import { WhistleblowerPage } from './pages/WhistleblowerPage';
 import { ThemeProvider } from './components/ui/theme-toggle';
 import type { DashboardOverview, DatabaseHealthState } from './types/api';
 import type { AuthSessionState } from './types/rbac';
@@ -150,6 +151,7 @@ function AppRoutes() {
           )
         }
       />
+      <Route path="/whistleblower" element={<WhistleblowerPage />} />
 
       {/* Portal 1: Super Admin (/admin/*) */}
       <Route

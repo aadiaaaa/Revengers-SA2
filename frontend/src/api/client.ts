@@ -987,4 +987,79 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ payload_hex: payloadHex, attach_case_id: attachCaseId ?? null }),
     }),
+
+  // Stage 8: Forensic Offline Bundle & Whistleblower Intake
+  downloadForensicOfflineBundle: async (caseId: number, caseCode: string) => {
+    const tok = getStoredAccessToken();
+    const res = await fetch(`${API_BASE}/forensics/cases/${caseId}/offline-bundle`, {
+      headers: tok ? { Authorization: `Bearer ${tok}` } : {},
+    });
+    if (!res.ok) throw new ApiError(`Offline bundle export failed (${res.status})`, res.status);
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${caseCode}-forensic-bundle.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  },
+  submitWhistleblowerTip: (body: {
+    category: string;
+    summary_text: string;
+    exam_id?: number;
+    centre_code_hint?: string;
+    attachment_excerpt?: string;
+  }) =>
+    request<{
+      report_code: string;
+      tracking_code: string;
+      status: string;
+      attachment_sha256: string | null;
+      receipt_signature_b64: string;
+      submitted_at: string;
+    }>('/whistleblower/submit', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  lookupWhistleblowerTip: (trackingCode: string) =>
+    request<{
+      report_code: string;
+      category: string;
+      status: string;
+      linked_case_id: number | null;
+      reviewer_note: string | null;
+      submitted_at: string;
+      updated_at: string;
+    }>(`/whistleblower/status/${encodeURIComponent(trackingCode)}`),
+  listWhistleblowerReports: () =>
+    request<Array<{
+      id: number;
+      report_code: string;
+      exam_id: number | null;
+      centre_code_hint: string | null;
+      category: string;
+      summary_text: string;
+      attachment_sha256: string | null;
+      matched_question_ids: number[];
+      status: string;
+      linked_case_id: number | null;
+      reviewed_by: string | null;
+      reviewer_note: string | null;
+      created_at: string;
+    }>>('/forensics/whistleblower'),
+  triageWhistleblowerReport: (
+    reportId: number,
+    body: {
+      new_status: 'submitted' | 'under_review' | 'linked_to_case' | 'dismissed';
+      note?: string;
+      create_case?: boolean;
+      link_case_id?: number;
+    }
+  ) =>
+    request<{ id: number; report_code: string; status: string; linked_case_id: number | null }>(
+      `/forensics/whistleblower/${reportId}/triage`,
+      { method: 'POST', body: JSON.stringify(body) }
+    ),
 };

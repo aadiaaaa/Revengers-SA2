@@ -453,7 +453,7 @@ async def rbac_boundary_middleware(request: Request, call_next):
     if not path.startswith("/api/"):
         return await call_next(request)
 
-    if path == "/api/health" or path.startswith("/api/auth"):
+    if path == "/api/health" or path.startswith("/api/auth") or path.startswith("/api/whistleblower"):
         return await call_next(request)
 
     auth_hdr = request.headers.get("authorization", "")

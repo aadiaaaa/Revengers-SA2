@@ -379,3 +379,63 @@ def forensics_close_case(
         actor_user=ctx.user,
         actor_username=_actor_username(ctx),
     )
+
+
+@router.get("/cases/{case_id}/offline-bundle")
+def forensics_download_offline_bundle(
+    case_id: int,
+    ctx: AuthContext = Depends(require_role("SUPER_ADMIN", "INVESTIGATOR", permission="forensics.investigate")),
+    db: Session = Depends(get_db),
+):
+    from app.services.offline_bundle import build_offline_forensic_bundle_zip
+
+    filename, zip_bytes = build_offline_forensic_bundle_zip(
+        db,
+        case_id=case_id,
+        actor_user=ctx.user,
+        actor_role=ctx.role_code,
+        actor_username=_actor_username(ctx),
+    )
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+class WhistleblowerTriageIn(BaseModel):
+    new_status: Literal["submitted", "under_review", "linked_to_case", "dismissed"] = "under_review"
+    note: str | None = Field(default=None, max_length=2000)
+    link_case_id: int | None = None
+    create_case: bool = False
+
+
+@router.get("/whistleblower")
+def forensics_list_whistleblower_reports(
+    ctx: AuthContext = Depends(require_role("SUPER_ADMIN", "INVESTIGATOR", permission="forensics.investigate")),
+    db: Session = Depends(get_db),
+):
+    from app.services.whistleblower_service import list_whistleblower_reports
+
+    return list_whistleblower_reports(db)
+
+
+@router.post("/whistleblower/{report_id}/triage")
+def forensics_triage_whistleblower_report(
+    report_id: int,
+    payload: WhistleblowerTriageIn,
+    ctx: AuthContext = Depends(require_role("SUPER_ADMIN", "INVESTIGATOR", permission="forensics.investigate")),
+    db: Session = Depends(get_db),
+):
+    from app.services.whistleblower_service import triage_whistleblower_report
+
+    return triage_whistleblower_report(
+        db,
+        report_id=report_id,
+        new_status=payload.new_status,
+        note=payload.note,
+        link_case_id=payload.link_case_id,
+        create_case=payload.create_case,
+        actor_user=ctx.user,
+        actor_username=_actor_username(ctx),
+    )

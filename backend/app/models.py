@@ -2408,3 +2408,41 @@ class CentreUnlockCosignSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending_invigilator")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Stage 8: Anonymous Whistleblower Intake & Triage
+# ---------------------------------------------------------------------------
+class WhistleblowerReport(Base):
+    __tablename__ = "whistleblower_reports"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('submitted', 'under_review', 'linked_to_case', 'dismissed')",
+            name="ck_whistleblower_status",
+        ),
+        Index("ix_whistleblower_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    report_code: Mapped[str] = mapped_column(String(48), unique=True, nullable=False, index=True)
+    tracking_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("exams.id", ondelete="SET NULL"), nullable=True
+    )
+    centre_code_hint: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    category: Mapped[str] = mapped_column(String(48), nullable=False, default="paper_leak")
+    summary_text: Mapped[str] = mapped_column(Text, nullable=False)
+    attachment_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    attachment_excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    matched_question_ids_json: Mapped[list[int]] = mapped_column(JSONB, nullable=False, default=list)
+    receipt_signature_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="submitted")
+    linked_case_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("forensic_cases.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    reviewer_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
