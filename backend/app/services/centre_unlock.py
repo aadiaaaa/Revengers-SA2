@@ -734,6 +734,9 @@ def unlock_online_centre(
                 details={"paper_code": paper.paper_code, "token_nonce_hex": parsed.token_nonce_hex},
             )
         )
+        from app.services.paper_pipeline import sync_paper_on_release
+
+        sync_paper_on_release(db, paper=paper, released_at=now)
         db.commit()
 
         return {

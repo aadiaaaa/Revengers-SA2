@@ -219,7 +219,13 @@ def _ensure_500_encrypted_packages(client: TestClient) -> tuple[int, int]:
         gen = client.post(
             "/api/factory/generate",
             headers=hdrs,
-            json={"exam_id": exam_id, "seed": 202601, "paper_count": 500, "run_async": False},
+            json={
+                "exam_id": exam_id,
+                "seed": 202601,
+                "paper_count": 500,
+                "run_async": False,
+                "auto_integrate": False,
+            },
         )
         assert gen.status_code == 201, gen.text
         job_id = gen.json()["id"]

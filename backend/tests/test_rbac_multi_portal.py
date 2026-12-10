@@ -52,7 +52,13 @@ def _ensure_pipeline_ready(admin_client) -> tuple[int, int, int]:
         exam_id = exams[0]["id"]
         gen = admin_client.post(
             "/api/factory/generate",
-            json={"exam_id": exam_id, "seed": 202601, "paper_count": 500, "run_async": False},
+            json={
+                "exam_id": exam_id,
+                "seed": 202601,
+                "paper_count": 500,
+                "run_async": False,
+                "auto_integrate": False,
+            },
         )
         assert gen.status_code == 201, gen.text
         job_id = gen.json()["id"]
@@ -161,37 +167,8 @@ def test_rbac_all_six_portals_isolation_quorum_and_security(
         == 403
     )
 
-    stu_exam = client.get("/api/student/exam", headers=_hdr(stu1_tok))
-    assert stu_exam.status_code == 200, stu_exam.text
-    exam_json = stu_exam.json()
-    assert len(exam_json["questions"]) == 90
-    assert "correct_option" not in json.dumps(exam_json)
-
-    # Save & submit student answers; reject edit after submission
-    save_r = client.post(
-        "/api/student/exam/save",
-        json={"responses": {"1": "A", "2": "C"}},
-        headers=_hdr(stu1_tok),
-    )
-    assert save_r.status_code == 200
-    assert save_r.json()["answered_count"] == 2
-
-    sub_r = client.post(
-        "/api/student/exam/submit",
-        json={"responses": {"3": "B"}},
-        headers=_hdr(stu1_tok),
-    )
-    assert sub_r.status_code == 200
-    assert sub_r.json()["submission_status"] == "submitted"
-    assert sub_r.json()["answered_count"] == 3
-    assert (
-        client.post(
-            "/api/student/exam/save",
-            json={"responses": {"4": "D"}},
-            headers=_hdr(stu1_tok),
-        ).status_code
-        == 409
-    )
+    # Student exam MUST be blocked (403) before 3-of-5 trustee authorization
+    assert client.get("/api/student/exam", headers=_hdr(stu1_tok)).status_code == 403
 
     # 3. Setters submit directly & cannot read/edit other setters' private questions
     setter_topics = client.get("/api/setter/topics", headers=_hdr(s1_tok)).json()
@@ -367,6 +344,43 @@ def test_rbac_all_six_portals_isolation_quorum_and_security(
     assert (
         client.post(f"/api/release/requests/{req_id}/authorize", headers=_hdr(admin_tok)).status_code
         == 200
+    )
+
+    # After 3-of-5 authorization, Student 1 is READY but still cannot fetch questions until clicking Start Examination
+    assert client.get("/api/student/exam", headers=_hdr(stu1_tok)).status_code == 403
+    start_r = client.post("/api/student/exam/start", headers=_hdr(stu1_tok))
+    assert start_r.status_code == 200, start_r.text
+    assert start_r.json()["exam_state"] == "IN_PROGRESS"
+
+    stu_exam = client.get("/api/student/exam", headers=_hdr(stu1_tok))
+    assert stu_exam.status_code == 200, stu_exam.text
+    exam_json = stu_exam.json()
+    assert len(exam_json["questions"]) == 90
+    assert "correct_option" not in json.dumps(exam_json)
+
+    save_r = client.post(
+        "/api/student/exam/save",
+        json={"responses": {"1": "A", "2": "C"}},
+        headers=_hdr(stu1_tok),
+    )
+    assert save_r.status_code == 200
+    assert save_r.json()["answered_count"] == 2
+
+    sub_r = client.post(
+        "/api/student/exam/submit",
+        json={"responses": {"3": "B"}},
+        headers=_hdr(stu1_tok),
+    )
+    assert sub_r.status_code == 200
+    assert sub_r.json()["submission_status"] == "submitted"
+    assert sub_r.json()["answered_count"] == 3
+    assert (
+        client.post(
+            "/api/student/exam/save",
+            json={"responses": {"4": "D"}},
+            headers=_hdr(stu1_tok),
+        ).status_code
+        == 409
     )
 
     # 10. Suspended accounts cannot continue using an active session OR log in again

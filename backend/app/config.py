@@ -5,7 +5,7 @@ from pathlib import Path
 import secrets
 from typing import Callable
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -125,6 +125,29 @@ class Settings(BaseSettings):
     trustee_keys_dir: str = str(BACKEND_DIR / ".keys" / "trustees")
     trustee_secrets_dir: str = str(BACKEND_DIR / "secrets")
     centre_vaults_dir: str = str(BACKEND_DIR / ".centre_vaults")
+
+    @field_validator(
+        "pg_data_dir",
+        "signing_keys_dir",
+        "package_storage_dir",
+        "commitment_archive_dir",
+        "trustee_keys_dir",
+        "trustee_secrets_dir",
+        "centre_vaults_dir",
+        mode="before",
+    )
+    @classmethod
+    def _anchor_relative_dirs_to_backend(cls, value: object) -> object:
+        """
+        Ensure relative paths (e.g. `.pgdata` in `.env`) always resolve inside BACKEND_DIR
+        regardless of the process working directory, preventing accidental creation of a
+        second empty PostgreSQL cluster or key store.
+        """
+        if isinstance(value, str) and value.strip():
+            p = Path(value.strip())
+            if not p.is_absolute():
+                return str((BACKEND_DIR / p).resolve())
+        return value
 
     @property
     def is_production(self) -> bool:

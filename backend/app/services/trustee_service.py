@@ -432,6 +432,17 @@ def create_release_request(
     )
     db.add(req)
     db.flush()
+
+    from app.models import Paper
+
+    paper_stmt = select(Paper).where(Paper.merkle_registry_id == reg.id)
+    if release_scope == "single_centre" and target_centre_id is not None:
+        paper_stmt = paper_stmt.where(Paper.centre_id == target_centre_id)
+    for p in db.scalars(paper_stmt).all():
+        p.release_request_id = req.id
+        if p.lifecycle_status in ("GENERATED", "MERKLE_REGISTERED"):
+            p.lifecycle_status = "AWAITING_AUTHORIZATION"
+
     _record_event(
         db,
         event_type="release_request_created",
@@ -1003,6 +1014,9 @@ def authorize_release_request(
         db.execute(insert(ReleaseToken).values(token_rows[start : start + 500]))
 
     req.status = "authorized"
+    from app.services.paper_pipeline import sync_papers_on_authorization
+
+    sync_papers_on_authorization(db, req, authorized_at=now)
     _record_event(
         db,
         event_type="quorum_reached_and_authorized",

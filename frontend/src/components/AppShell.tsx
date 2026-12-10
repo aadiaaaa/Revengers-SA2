@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { motion } from 'motion/react';
+import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   BookOpen,
@@ -19,6 +20,21 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {
+  Sidebar,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarItem,
+  SidebarNav,
+  SidebarSection,
+  SidebarToggle,
+  useSidebar,
+} from '@/components/ui/sidebar';
+import {
+  DropdownNavigation,
+  type DropdownNavItem,
+} from '@/components/ui/dorpdown-navigation';
+import { ThemeToggle } from '@/components/ui/theme-toggle';
 import type { DatabaseHealthState, Exam } from '../types/api';
 import type { AuthenticatedUser } from '../types/rbac';
 
@@ -64,6 +80,247 @@ const NAV_GROUPS = [
   },
 ];
 
+const TOP_NAV_ITEMS: DropdownNavItem[] = [
+  {
+    id: 1,
+    label: 'Command',
+    subMenus: [
+      {
+        title: 'Governance',
+        items: [
+          {
+            label: 'Overview',
+            description: 'Platform status & constraint readiness',
+            icon: Activity,
+            to: '/admin',
+          },
+          {
+            label: 'Users & Roles',
+            description: 'Manage accounts, portals & MFA sessions',
+            icon: Users,
+            to: '/admin/users',
+          },
+          {
+            label: 'Security & Audit',
+            description: 'RBAC denials & platform audit trail',
+            icon: ShieldAlert,
+            to: '/admin/security',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 2,
+    label: 'Bank & Papers',
+    subMenus: [
+      {
+        title: 'Question Bank',
+        items: [
+          {
+            label: 'Question Bank',
+            description: '3,000-item pool & difficulty balance',
+            icon: BookOpen,
+            to: '/admin/questions',
+          },
+          {
+            label: 'Topics',
+            description: '10 syllabus domains & quota targets',
+            icon: Layers,
+            to: '/admin/topics',
+          },
+          {
+            label: 'Setters',
+            description: '40 faculty authors & caps',
+            icon: Users,
+            to: '/admin/setters',
+          },
+        ],
+      },
+      {
+        title: 'Paper Factory',
+        items: [
+          {
+            label: 'Exam Config',
+            description: 'Targets & bank validation rules',
+            icon: SlidersHorizontal,
+            to: '/admin/exams',
+          },
+          {
+            label: 'Paper Factory',
+            description: 'Deterministic 500-centre generation',
+            icon: Cpu,
+            to: '/admin/factory',
+          },
+          {
+            label: 'Centre Papers',
+            description: 'Browse generated sets & overlap',
+            icon: FileText,
+            to: '/admin/papers',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 3,
+    label: 'Custody & Release',
+    subMenus: [
+      {
+        title: 'Cryptography & Release',
+        items: [
+          {
+            label: 'Encrypted Packages',
+            description: 'AES-256-GCM vaults & Ed25519 manifests',
+            icon: Lock,
+            to: '/admin/packages',
+          },
+          {
+            label: 'Merkle Registry',
+            description: 'Assignment root & inclusion proofs',
+            icon: GitBranch,
+            to: '/admin/registry',
+          },
+          {
+            label: 'Release Control',
+            description: '3-of-5 quorum & compact tokens',
+            icon: KeyRound,
+            to: '/admin/release',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 4,
+    label: 'My Profile',
+    link: '/admin/profile',
+  },
+];
+
+function AppSidebarBrand({
+  isMobile,
+  onCloseMobile,
+}: {
+  isMobile: boolean;
+  onCloseMobile: () => void;
+}) {
+  const { collapsed } = useSidebar();
+  return (
+    <SidebarHeader className="border-b border-[var(--sidebar-border)]">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-accent text-foreground">
+          <ShieldCheck className="h-4.5 w-4.5" aria-hidden="true" />
+        </div>
+        {!collapsed && (
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
+              Ghost Paper 2.0
+            </div>
+            <div className="truncate font-mono text-[11px] text-muted-foreground">
+              Super Admin Console
+            </div>
+          </div>
+        )}
+      </div>
+      {isMobile ? (
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          className="ml-auto rounded-lg p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+          aria-label="Close navigation menu"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      ) : (
+        <SidebarToggle className="ml-auto" />
+      )}
+    </SidebarHeader>
+  );
+}
+
+function AppSidebarFooter({
+  user,
+  dbState,
+  dbDetail,
+  dbBadge,
+  totalQuestions,
+  onLogout,
+}: {
+  user?: AuthenticatedUser | null;
+  dbState: DatabaseHealthState;
+  dbDetail?: string | null;
+  dbBadge: { label: string; textClass: string; dotClass: string };
+  totalQuestions: number | null;
+  onLogout?: () => void;
+}) {
+  const { collapsed } = useSidebar();
+
+  if (collapsed) {
+    return (
+      <SidebarFooter className="flex-col gap-2.5">
+        <div
+          className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-muted"
+          title={`PostgreSQL: ${dbBadge.label}${dbDetail ? ` — ${dbDetail}` : ''}`}
+        >
+          <span className={`h-2 w-2 rounded-full ${dbBadge.dotClass}`} />
+        </div>
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            title="Sign Out"
+            aria-label="Sign Out"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </SidebarFooter>
+    );
+  }
+
+  return (
+    <SidebarFooter className="block space-y-2.5 px-4 py-3.5 text-xs text-muted-foreground">
+      {user && (
+        <div className="rounded-lg border border-border bg-muted/60 px-2.5 py-2">
+          <div className="truncate font-medium text-foreground">{user.full_name}</div>
+          <div className="truncate font-mono text-[10px] text-muted-foreground">
+            @{user.username} · {user.role_code}
+          </div>
+        </div>
+      )}
+      <div className="flex items-center justify-between" title={dbDetail ?? undefined}>
+        <span>PostgreSQL Store</span>
+        <span className={`inline-flex items-center gap-1.5 font-mono text-[11px] ${dbBadge.textClass}`}>
+          <span className={`h-1.5 w-1.5 rounded-full ${dbBadge.dotClass}`} />
+          {dbBadge.label}
+        </span>
+      </div>
+      <div className="flex items-center justify-between">
+        <span>Bank Inventory</span>
+        <span className="font-mono text-foreground tabular-nums">
+          {totalQuestions !== null
+            ? `${totalQuestions.toLocaleString()} items`
+            : dbState === 'starting'
+              ? 'Checking…'
+              : 'Unavailable'}
+        </span>
+      </div>
+      {onLogout && (
+        <button
+          type="button"
+          onClick={onLogout}
+          className="gp-btn-secondary w-full px-3 py-1.5 text-xs cursor-pointer"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          Sign Out
+        </button>
+      )}
+    </SidebarFooter>
+  );
+}
+
 export function AppShell({
   children,
   activeExam,
@@ -75,192 +332,166 @@ export function AppShell({
   onLogout,
 }: AppShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
 
   const dbStatusMeta: Record<
     DatabaseHealthState,
     { label: string; textClass: string; dotClass: string }
   > = {
-    online: { label: 'Connected', textClass: 'text-emerald-400', dotClass: 'bg-emerald-400' },
+    online: { label: 'Connected', textClass: 'text-emerald-700 dark:text-emerald-400', dotClass: 'bg-emerald-500' },
     starting: {
       label: 'Starting…',
-      textClass: 'text-amber-300',
-      dotClass: 'bg-amber-300 animate-pulse',
+      textClass: 'text-amber-700 dark:text-amber-400',
+      dotClass: 'bg-amber-500 animate-pulse',
     },
     migration_required: {
       label: 'Migration Required',
-      textClass: 'text-amber-400',
-      dotClass: 'bg-amber-400',
+      textClass: 'text-amber-700 dark:text-amber-400',
+      dotClass: 'bg-amber-600',
     },
-    error: { label: 'Connection Error', textClass: 'text-red-400', dotClass: 'bg-red-400' },
-    offline: { label: 'Offline', textClass: 'text-red-400', dotClass: 'bg-red-400' },
+    error: { label: 'Connection Error', textClass: 'text-destructive', dotClass: 'bg-destructive' },
+    offline: { label: 'Offline', textClass: 'text-destructive', dotClass: 'bg-destructive' },
   };
   const dbBadge = dbStatusMeta[dbState];
 
-  const railContent = (
-    <div className="flex h-full flex-col bg-[#0D1B2A] text-slate-100">
-      <div className="flex h-14 items-center justify-between border-b border-white/10 px-5">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded border border-emerald-400/30 bg-emerald-500/15 text-emerald-300">
-            <ShieldCheck className="h-4.5 w-4.5" aria-hidden="true" />
-          </div>
-          <div>
-            <div className="text-sm font-semibold tracking-tight text-white">Ghost Paper 2.0</div>
-            <div className="font-mono text-[11px] text-slate-400">Paper Factory v1</div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMobileOpen(false)}
-          className="rounded p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden cursor-pointer"
-          aria-label="Close navigation menu"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
+  const renderSidebarContent = (isMobile: boolean) => (
+    <Sidebar
+      variant={isMobile ? 'default' : 'collapsible'}
+      width={252}
+      collapsedWidth={64}
+      aria-label="Primary Navigation"
+    >
+      <AppSidebarBrand
+        isMobile={isMobile}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
 
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5" aria-label="Primary Navigation">
+      <SidebarNav>
         {NAV_GROUPS.map((group) => (
-          <div key={group.label}>
-            <div className="px-3 pb-2 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-              {group.label}
-            </div>
-            <ul className="space-y-1">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <li key={item.to}>
-                    <NavLink
-                      to={item.to}
-                      end={item.to === '/admin'}
-                      onClick={() => setMobileOpen(false)}
-                      className={({ isActive }) =>
-                        `flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
-                          isActive
-                            ? 'bg-white/12 text-white shadow-xs'
-                            : 'text-slate-300 hover:bg-white/6 hover:text-white'
-                        }`
-                      }
-                    >
-                      <Icon className="h-4 w-4 shrink-0 opacity-85" aria-hidden="true" />
-                      <span>{item.label}</span>
-                    </NavLink>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+          <SidebarSection key={group.label} label={group.label}>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const isActive = Boolean(
+                matchPath({ path: item.to, end: item.to === '/admin' }, pathname),
+              );
+              return (
+                <SidebarItem
+                  key={item.to}
+                  href={item.to}
+                  active={isActive}
+                  icon={<Icon className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                  className={isActive ? 'font-semibold text-foreground' : undefined}
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      navigate(item.to);
+                      setMobileOpen(false);
+                    }
+                  }}
+                >
+                  {item.label}
+                </SidebarItem>
+              );
+            })}
+          </SidebarSection>
         ))}
-      </nav>
+      </SidebarNav>
 
-      <div className="border-t border-white/10 p-4 text-xs text-slate-400">
-        {user && (
-          <div className="mb-3 rounded border border-white/10 bg-white/5 px-2.5 py-2">
-            <div className="truncate font-medium text-white">{user.full_name}</div>
-            <div className="truncate font-mono text-[10px] text-emerald-300">
-              @{user.username} · {user.role_code}
-            </div>
-          </div>
-        )}
-        <div className="flex items-center justify-between" title={dbDetail ?? undefined}>
-          <span>PostgreSQL Store</span>
-          <span className={`inline-flex items-center gap-1.5 font-mono text-[11px] ${dbBadge.textClass}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${dbBadge.dotClass}`} />
-            {dbBadge.label}
-          </span>
-        </div>
-        <div className="mt-1.5 flex items-center justify-between">
-          <span>Bank Inventory</span>
-          <span className="font-mono text-slate-200 tabular-nums">
-            {totalQuestions !== null
-              ? `${totalQuestions.toLocaleString()} items`
-              : dbState === 'starting'
-                ? 'Checking…'
-                : 'Unavailable'}
-          </span>
-        </div>
-        {onLogout && (
-          <button
-            type="button"
-            onClick={onLogout}
-            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-md border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 cursor-pointer"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Sign Out
-          </button>
-        )}
-      </div>
-    </div>
+      <AppSidebarFooter
+        user={user}
+        dbState={dbState}
+        dbDetail={dbDetail}
+        dbBadge={dbBadge}
+        totalQuestions={totalQuestions}
+        onLogout={onLogout}
+      />
+    </Sidebar>
   );
 
   return (
-    <div className="min-h-screen bg-[#F4F6F9] text-[#0F172A] lg:flex">
+    <div className="min-h-screen bg-background text-foreground lg:flex">
       {/* Desktop Left Rail */}
-      <aside className="hidden w-60 shrink-0 lg:block lg:sticky lg:top-0 lg:h-screen">
-        {railContent}
+      <aside className="hidden shrink-0 lg:block lg:sticky lg:top-0 lg:h-screen">
+        {renderSidebarContent(false)}
       </aside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true">
           <div
-            className="fixed inset-0 bg-slate-950/60"
+            className="fixed inset-0 bg-black/50"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative z-10 w-64 max-w-[80vw]">{railContent}</div>
+          <div className="relative z-10 h-full max-w-[82vw]">
+            {renderSidebarContent(true)}
+          </div>
         </div>
       )}
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#E2E8F0] bg-white px-4 sm:px-6">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-background/95 backdrop-blur-xs px-4 sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="rounded-md border border-[#E2E8F0] p-1.5 text-slate-700 hover:bg-slate-50 lg:hidden cursor-pointer"
+              className="rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground lg:hidden cursor-pointer"
               aria-label="Open navigation menu"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              <span className="font-medium text-slate-900">Examination Security Custody</span>
-              <span className="hidden sm:inline text-slate-300">/</span>
-              <span className="hidden sm:inline font-mono text-slate-600">Feature 01</span>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground md:hidden">
+              <span className="font-medium text-foreground">Examination Security Custody</span>
             </div>
+            <DropdownNavigation
+              navItems={TOP_NAV_ITEMS}
+              activePath={pathname}
+              onNavigate={(to) => navigate(to)}
+              className="hidden md:flex"
+            />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             {activeExam && (
-              <div className="hidden md:flex items-center gap-2 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-xs">
-                <FileCheck2 className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                <span className="font-mono font-medium text-slate-800">{activeExam.code}</span>
-                <span className="text-slate-300">|</span>
-                <span className="tabular-nums text-slate-600">
+              <div className="hidden md:flex items-center gap-2 rounded-lg border border-border bg-muted/60 px-2.5 py-1 text-xs">
+                <FileCheck2 className="h-3.5 w-3.5 text-foreground" aria-hidden="true" />
+                <span className="font-mono font-medium text-foreground">{activeExam.code}</span>
+                <span className="text-border">|</span>
+                <span className="tabular-nums text-muted-foreground">
                   {activeExam.total_questions}Q · {activeExam.total_marks}M · {activeExam.target_centres} Centres
                 </span>
               </div>
             )}
             {bankHealthy !== null && (
               <span
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium ${
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium ${
                   bankHealthy
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                    : 'border-amber-200 bg-amber-50 text-amber-800'
+                    ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                    : 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-400'
                 }`}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    bankHealthy ? 'bg-emerald-600' : 'bg-amber-600'
+                    bankHealthy ? 'bg-emerald-500' : 'bg-amber-500'
                   }`}
                 />
                 {bankHealthy ? 'Constraints Ready' : 'Bank Needs Setup'}
               </span>
             )}
+            <ThemeToggle />
           </div>
         </header>
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6">
-          {children}
+          <motion.div
+            key={pathname}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {children}
+          </motion.div>
         </main>
       </div>
     </div>

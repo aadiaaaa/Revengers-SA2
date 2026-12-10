@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { motion } from 'motion/react';
+import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
@@ -15,6 +16,21 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import {
+  Sidebar,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarItem,
+  SidebarNav,
+  SidebarSection,
+  SidebarToggle,
+  useSidebar,
+} from '@/components/ui/sidebar';
+import {
+  DropdownNavigation,
+  type DropdownNavItem,
+} from '@/components/ui/dorpdown-navigation';
+import { ThemeToggle } from '@/components/ui/theme-toggle';
 import type { DatabaseHealthState } from '../types/api';
 import type { TrusteePortalProfile } from '../types/trustee';
 
@@ -38,6 +54,207 @@ const TRUSTEE_NAV_ITEMS = [
   { to: '/trustee/profile', label: 'My Security Profile', icon: UserCheck },
 ];
 
+const TRUSTEE_TOP_NAV_ITEMS: DropdownNavItem[] = [
+  {
+    id: 1,
+    label: 'Governance',
+    subMenus: [
+      {
+        title: 'Release Authorization',
+        items: [
+          {
+            label: 'Overview',
+            description: 'Quorum summary & active releases',
+            icon: Activity,
+            to: '/trustee/overview',
+          },
+          {
+            label: 'Release Requests',
+            description: 'Inspect scope, window & centres',
+            icon: FileCheck2,
+            to: '/trustee/requests',
+          },
+          {
+            label: 'Trustee Authorization',
+            description: 'Sign Ed25519 quorum approvals',
+            icon: KeyRound,
+            to: '/trustee/authorization',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 2,
+    label: 'Verification',
+    subMenus: [
+      {
+        title: 'Cryptographic Checks',
+        items: [
+          {
+            label: 'Integrity Verification',
+            description: 'Validate Merkle roots & package hashes',
+            icon: ShieldCheck,
+            to: '/trustee/integrity',
+          },
+          {
+            label: 'Centre Readiness',
+            description: 'Online & offline vault pre-staging',
+            icon: Building2,
+            to: '/trustee/centres',
+          },
+          {
+            label: 'Release Monitoring',
+            description: 'Track binary token unlocks live',
+            icon: Radio,
+            to: '/trustee/monitoring',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 3,
+    label: 'Audit & Alerts',
+    subMenus: [
+      {
+        title: 'Oversight',
+        items: [
+          {
+            label: 'Audit Trail',
+            description: 'Tamper-evident signing history',
+            icon: ScrollText,
+            to: '/trustee/audit',
+          },
+          {
+            label: 'Security Alerts',
+            description: 'Replay & signature warnings',
+            icon: AlertTriangle,
+            to: '/trustee/alerts',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 4,
+    label: 'Profile',
+    link: '/trustee/profile',
+  },
+];
+
+function TrusteeSidebarBrand({
+  isMobile,
+  onCloseMobile,
+}: {
+  isMobile: boolean;
+  onCloseMobile: () => void;
+}) {
+  const { collapsed } = useSidebar();
+  return (
+    <SidebarHeader className="border-b border-[var(--sidebar-border)]">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-accent text-foreground">
+          <ClipboardCheck className="h-4.5 w-4.5" aria-hidden="true" />
+        </div>
+        {!collapsed && (
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
+              Trustee Portal
+            </div>
+            <div className="truncate font-mono text-[10px] font-medium text-muted-foreground">
+              ROLE: EXAM_TRUSTEE
+            </div>
+          </div>
+        )}
+      </div>
+      {isMobile ? (
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          className="ml-auto rounded-lg p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+          aria-label="Close navigation menu"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      ) : (
+        <SidebarToggle className="ml-auto" />
+      )}
+    </SidebarHeader>
+  );
+}
+
+function TrusteeSidebarFooter({
+  profile,
+  dbState,
+  onLogout,
+}: {
+  profile: TrusteePortalProfile;
+  dbState: DatabaseHealthState;
+  onLogout: () => void;
+}) {
+  const { collapsed } = useSidebar();
+
+  if (collapsed) {
+    return (
+      <SidebarFooter className="flex-col gap-2.5">
+        <span
+          className="font-mono text-[10px] font-semibold text-foreground"
+          title={`${profile.code} — ${profile.name} (${profile.status.toUpperCase()})`}
+        >
+          {profile.code}
+        </span>
+        <button
+          type="button"
+          onClick={onLogout}
+          title="Sign Out Trustee"
+          aria-label="Sign Out Trustee"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+        </button>
+      </SidebarFooter>
+    );
+  }
+
+  return (
+    <SidebarFooter className="block space-y-2.5 px-4 py-3.5 text-xs text-muted-foreground">
+      <div className="rounded-lg border border-border bg-muted/60 p-2.5">
+        <div className="flex items-center justify-between">
+          <span className="font-mono font-semibold text-foreground">{profile.code}</span>
+          <span
+            className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-medium ${
+              profile.status === 'active'
+                ? 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                : 'border border-destructive/30 bg-destructive/10 text-destructive'
+            }`}
+          >
+            {profile.status.toUpperCase()}
+          </span>
+        </div>
+        <div className="mt-1 truncate text-xs text-foreground/85">{profile.name}</div>
+        <div className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
+          Key {profile.key_id}
+        </div>
+      </div>
+      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+        <span>PostgreSQL Store</span>
+        <span className={dbState === 'online' ? 'font-mono font-medium text-emerald-700 dark:text-emerald-400' : 'font-mono font-medium text-amber-700 dark:text-amber-400'}>
+          {dbState === 'online' ? 'Connected' : dbState}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={onLogout}
+        className="gp-btn-secondary w-full px-3 py-1.5 text-xs cursor-pointer"
+      >
+        <LogOut className="h-3.5 w-3.5" />
+        Sign Out Trustee
+      </button>
+    </SidebarFooter>
+  );
+}
+
 export function TrusteeShell({
   children,
   profile,
@@ -46,143 +263,120 @@ export function TrusteeShell({
   onLogout,
 }: TrusteeShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
 
-  const railContent = (
-    <div className="flex h-full flex-col bg-[#0D1B2A] text-slate-100">
-      <div className="flex h-14 items-center justify-between border-b border-white/10 px-4">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded border border-emerald-400/35 bg-emerald-500/15 text-emerald-300">
-            <ClipboardCheck className="h-4.5 w-4.5" aria-hidden="true" />
-          </div>
-          <div>
-            <div className="text-sm font-semibold tracking-tight text-white">Trustee Portal</div>
-            <div className="font-mono text-[11px] text-emerald-300">ROLE: EXAM_TRUSTEE</div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMobileOpen(false)}
-          className="rounded p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden cursor-pointer"
-          aria-label="Close navigation menu"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
+  const renderSidebarContent = (isMobile: boolean) => (
+    <Sidebar
+      variant={isMobile ? 'default' : 'collapsible'}
+      width={256}
+      collapsedWidth={64}
+      aria-label="Trustee Navigation"
+    >
+      <TrusteeSidebarBrand
+        isMobile={isMobile}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="Trustee Navigation">
-        <div className="px-3 pb-2 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-          Release Governance
-        </div>
-        <ul className="space-y-1">
+      <SidebarNav>
+        <SidebarSection label="Release Governance">
           {TRUSTEE_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
+            const isActive = Boolean(matchPath({ path: item.to, end: false }, pathname));
+            const alertBadge =
+              item.to === '/trustee/alerts' && openAlertsCount > 0 ? (
+                <span className="rounded-md border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-destructive tabular-nums">
+                  {openAlertsCount}
+                </span>
+              ) : undefined;
             return (
-              <li key={item.to}>
-                <NavLink
-                  to={item.to}
-                  onClick={() => setMobileOpen(false)}
-                  className={({ isActive }) =>
-                    `flex items-center justify-between gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 ${
-                      isActive
-                        ? 'bg-white/12 text-white shadow-xs'
-                        : 'text-slate-300 hover:bg-white/6 hover:text-white'
-                    }`
+              <SidebarItem
+                key={item.to}
+                href={item.to}
+                active={isActive}
+                badge={alertBadge}
+                icon={<Icon className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                className={isActive ? 'font-semibold text-foreground' : undefined}
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    navigate(item.to);
+                    setMobileOpen(false);
                   }
-                >
-                  <span className="flex items-center gap-3">
-                    <Icon className="h-4 w-4 shrink-0 opacity-85" aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </span>
-                  {item.to === '/trustee/alerts' && openAlertsCount > 0 && (
-                    <span className="rounded bg-red-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-red-200 tabular-nums">
-                      {openAlertsCount}
-                    </span>
-                  )}
-                </NavLink>
-              </li>
+                }}
+              >
+                {item.label}
+              </SidebarItem>
             );
           })}
-        </ul>
-      </nav>
+        </SidebarSection>
+      </SidebarNav>
 
-      <div className="border-t border-white/10 p-4 text-xs text-slate-300 space-y-2.5">
-        <div className="rounded border border-white/10 bg-white/5 p-2.5">
-          <div className="flex items-center justify-between">
-            <span className="font-mono font-semibold text-white">{profile.code}</span>
-            <span
-              className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
-                profile.status === 'active'
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'bg-red-500/20 text-red-300'
-              }`}
-            >
-              {profile.status.toUpperCase()}
-            </span>
-          </div>
-          <div className="mt-1 truncate text-xs text-slate-200">{profile.name}</div>
-          <div className="mt-0.5 truncate font-mono text-[10px] text-slate-400">
-            Key {profile.key_id}
-          </div>
-        </div>
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
-          <span>PostgreSQL Store</span>
-          <span className={dbState === 'online' ? 'font-mono text-emerald-400' : 'font-mono text-amber-300'}>
-            {dbState === 'online' ? 'Connected' : dbState}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={onLogout}
-          className="flex w-full items-center justify-center gap-1.5 rounded border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 cursor-pointer"
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          Sign Out Trustee
-        </button>
-      </div>
-    </div>
+      <TrusteeSidebarFooter
+        profile={profile}
+        dbState={dbState}
+        onLogout={onLogout}
+      />
+    </Sidebar>
   );
 
   return (
-    <div className="min-h-screen bg-[#F4F6F9] text-[#0F172A] lg:flex">
-      <aside className="hidden w-64 shrink-0 lg:block lg:sticky lg:top-0 lg:h-screen">
-        {railContent}
+    <div className="min-h-screen bg-background text-foreground lg:flex">
+      <aside className="hidden shrink-0 lg:block lg:sticky lg:top-0 lg:h-screen">
+        {renderSidebarContent(false)}
       </aside>
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true">
-          <div className="fixed inset-0 bg-slate-950/60" onClick={() => setMobileOpen(false)} />
-          <div className="relative z-10 w-64 max-w-[82vw]">{railContent}</div>
+          <div className="fixed inset-0 bg-black/50" onClick={() => setMobileOpen(false)} />
+          <div className="relative z-10 h-full max-w-[82vw]">
+            {renderSidebarContent(true)}
+          </div>
         </div>
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#E2E8F0] bg-white px-4 sm:px-6">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-background/95 backdrop-blur-xs px-4 sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="rounded-md border border-[#E2E8F0] p-1.5 text-slate-700 hover:bg-slate-50 lg:hidden cursor-pointer"
+              className="rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground lg:hidden cursor-pointer"
               aria-label="Open navigation menu"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              <span className="font-semibold text-slate-900">Ghost Paper 2.0</span>
-              <span className="text-slate-300">/</span>
-              <span>Independent Trustee Portal</span>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground md:hidden">
+              <span className="font-semibold text-foreground">Ghost Paper 2.0</span>
+              <span className="text-border">/</span>
+              <span>Trustee Portal</span>
             </div>
+            <DropdownNavigation
+              navItems={TRUSTEE_TOP_NAV_ITEMS}
+              activePath={pathname}
+              onNavigate={(to) => navigate(to)}
+              className="hidden md:flex"
+            />
           </div>
 
           <div className="flex items-center gap-2.5">
-            <span className="hidden sm:inline-flex items-center gap-1.5 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-[11px] font-medium text-emerald-800">
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/60 px-2.5 py-1 font-mono text-[11px] font-medium text-foreground">
               <ShieldCheck className="h-3.5 w-3.5" />
               3-of-5 Ed25519 Quorum · Read-Only Paper Custody
             </span>
+            <ThemeToggle />
           </div>
         </header>
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6">
-          {children}
+          <motion.div
+            key={pathname}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {children}
+          </motion.div>
         </main>
       </div>
     </div>

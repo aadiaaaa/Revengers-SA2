@@ -3,6 +3,7 @@ import type {
   AuthenticatedUser,
   AuthSessionState,
   CentreOverview,
+  CentrePaperFeedItem,
   InvigilatorOverview,
   LoginResponse,
   SetterOverview,
@@ -250,6 +251,7 @@ export const setterApi = {
 
 export const centreApi = {
   getOverview: () => portalFetch<CentreOverview>('/centre/overview'),
+  listPapers: () => portalFetch<CentrePaperFeedItem[]>('/centre/papers'),
   listInvigilators: () =>
     portalFetch<
       Array<{
@@ -408,6 +410,9 @@ export const invigilatorApi = {
         duration_minutes: number;
         scheduled_start: string;
         scheduled_end: string;
+        paper_code?: string | null;
+        paper_lifecycle_status?: string;
+        bank_version?: string | null;
       }>
     >('/invigilator/sessions'),
   listStudents: (sessionId?: number) =>
@@ -456,15 +461,31 @@ export const invigilatorApi = {
 
 export const studentApi = {
   getOverview: () => portalFetch<StudentOverview>('/student/overview'),
+  startExam: () =>
+    portalFetch<{
+      assignment_id: number;
+      exam_state: string;
+      submission_status: string;
+      started_at: string;
+      expires_at: string;
+      server_time: string;
+      duration_minutes: number;
+      remaining_seconds: number;
+    }>('/student/exam/start', { method: 'POST' }),
   getExam: () => portalFetch<StudentExamPayload>('/student/exam'),
   saveAnswers: (responses: Record<string, 'A' | 'B' | 'C' | 'D'>) =>
-    portalFetch<{ assignment_id: number; submission_status: string; answered_count: number }>(
-      '/student/exam/save',
-      { method: 'POST', body: JSON.stringify({ responses }) },
-    ),
+    portalFetch<{
+      assignment_id: number;
+      exam_state: string;
+      submission_status: string;
+      answered_count: number;
+      remaining_seconds: number;
+      server_time: string;
+    }>('/student/exam/save', { method: 'POST', body: JSON.stringify({ responses }) }),
   submitExam: (responses: Record<string, 'A' | 'B' | 'C' | 'D'>) =>
     portalFetch<{
       assignment_id: number;
+      exam_state: string;
       submission_status: string;
       answered_count: number;
       submitted_at: string;

@@ -2,7 +2,26 @@ import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, ShieldAlert, UserCheck, UserPlus, UserX } from 'lucide-react';
 import { adminRbacApi } from '../../api/authClient';
 import { api } from '../../api/client';
-import { StatusBadge } from '../../components/StatusBadge';
+import { ConfirmActionDialog } from '../../components/ConfirmActionDialog';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { CorbelPageHeader } from '@/components/ui/corbel-kit';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import type { AdminUserRow } from '../../types/rbac';
 
 export function AdminUsersPage() {
@@ -27,6 +46,12 @@ export function AdminUsersPage() {
   const [roleFilter, setRoleFilter] = useState('');
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState<{ tone: 'pass' | 'fail'; text: string } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: 'toggle_user'; user: AdminUserRow }
+    | { kind: 'reset_pw'; user: AdminUserRow }
+    | { kind: 'revoke_session'; sessionId: number; username: string }
+    | null
+  >(null);
 
   // Create form
   const [username, setUsername] = useState('');
@@ -131,31 +156,28 @@ export function AdminUsersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Users, Roles & Session Control
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Provision privileged accounts, activate/suspend access with immediate session revocation, and inspect role permissions.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadAll()}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
-        </button>
-      </div>
+      <CorbelPageHeader
+        eyebrow="Identity & Access Control"
+        title="Users, Roles & Session Control"
+        description="Provision privileged accounts, activate/suspend access with immediate session revocation, and inspect role permissions."
+        actions={
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="gp-btn-secondary px-3 py-2 text-xs cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Refresh
+          </button>
+        }
+      />
 
       {message && (
         <div
-          className={`rounded-md border px-4 py-3 text-xs font-medium break-all ${
+          className={`rounded-lg border px-4 py-3 text-xs font-medium break-all ${
             message.tone === 'pass'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-              : 'border-red-200 bg-red-50 text-red-800'
+              ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+              : 'border-destructive/30 bg-destructive/10 text-destructive'
           }`}
         >
           {message.text}
@@ -165,10 +187,10 @@ export function AdminUsersPage() {
       {/* Provision Account Form */}
       <form
         onSubmit={(e) => void handleCreateUser(e)}
-        className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-4"
+        className="gp-card p-5 space-y-4"
       >
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-          <UserPlus className="h-4 w-4 text-slate-700" />
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <UserPlus className="h-4 w-4 text-[var(--chart-2)]" />
           Provision Super Admin, Setter, or Centre Admin Account
         </h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -178,7 +200,7 @@ export function AdminUsersPage() {
             onChange={(e) => setUsername(e.target.value)}
             placeholder="Username"
             required
-            className="rounded-md border border-slate-300 px-3 py-2 text-xs"
+            className="gp-input px-3 py-2 text-xs"
           />
           <input
             type="email"
@@ -186,7 +208,7 @@ export function AdminUsersPage() {
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Email"
             required
-            className="rounded-md border border-slate-300 px-3 py-2 text-xs"
+            className="gp-input px-3 py-2 text-xs"
           />
           <input
             type="text"
@@ -194,7 +216,7 @@ export function AdminUsersPage() {
             onChange={(e) => setFullName(e.target.value)}
             placeholder="Full name"
             required
-            className="rounded-md border border-slate-300 px-3 py-2 text-xs"
+            className="gp-input px-3 py-2 text-xs"
           />
           <input
             type="password"
@@ -202,12 +224,12 @@ export function AdminUsersPage() {
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Initial password (min 8)"
             required
-            className="rounded-md border border-slate-300 px-3 py-2 text-xs"
+            className="gp-input px-3 py-2 text-xs"
           />
           <select
             value={newRole}
             onChange={(e) => setNewRole(e.target.value as 'SUPER_ADMIN' | 'SETTER' | 'CENTRE_ADMIN')}
-            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs"
+            className="gp-input px-3 py-2 text-xs"
           >
             <option value="SETTER">SETTER</option>
             <option value="CENTRE_ADMIN">CENTRE_ADMIN</option>
@@ -217,7 +239,7 @@ export function AdminUsersPage() {
             <select
               value={centreId}
               onChange={(e) => setCentreId(e.target.value)}
-              className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs"
+              className="gp-input px-3 py-2 text-xs"
             >
               {centres.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -231,26 +253,26 @@ export function AdminUsersPage() {
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
               placeholder="Department"
-              className="rounded-md border border-slate-300 px-3 py-2 text-xs"
+              className="gp-input px-3 py-2 text-xs"
             />
           )}
         </div>
         <button
           type="submit"
-          className="rounded-md bg-[#0D1B2A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#192E47] cursor-pointer"
+          className="gp-btn-primary px-4 py-2 text-xs cursor-pointer"
         >
           Create Account
         </button>
       </form>
 
       {/* Filter & Users Table */}
-      <div className="rounded-lg border border-[#E2E8F0] bg-white overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
+      <div className="gp-card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/60 px-4 py-3">
           <div className="flex items-center gap-2">
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
-              className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+              className="gp-input px-2.5 py-1.5 text-xs"
             >
               <option value="">All Roles ({users.length})</option>
               <option value="SUPER_ADMIN">SUPER_ADMIN</option>
@@ -265,97 +287,129 @@ export function AdminUsersPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search user..."
-              className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              className="gp-input px-3 py-1.5 text-xs"
             />
           </div>
-          <span className="font-mono text-xs text-slate-600">{users.length} accounts</span>
+          <span className="font-mono text-xs text-muted-foreground tabular-nums">{users.length} accounts</span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600">
-              <tr>
-                <th className="px-4 py-2.5">Account</th>
-                <th className="px-4 py-2.5">Role</th>
-                <th className="px-4 py-2.5">Scope</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5">MFA</th>
-                <th className="px-4 py-2.5">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {users.map((u) => (
-                <tr key={u.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-2.5">
-                    <div className="font-medium text-slate-900">{u.full_name}</div>
-                    <div className="font-mono text-[11px] text-slate-500">
-                      @{u.username} · {u.email}
-                    </div>
-                  </td>
-                  <td className="px-4 py-2.5 font-mono font-semibold text-slate-800">{u.role_code}</td>
-                  <td className="px-4 py-2.5 font-mono text-slate-600">
-                    {u.centre_code ?? u.setter_code ?? u.trustee_code ?? 'GLOBAL'}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <StatusBadge
-                      label={u.status.toUpperCase()}
-                      tone={u.status === 'active' ? 'pass' : 'fail'}
-                    />
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-slate-600">
-                    {u.mfa_enabled ? 'Enabled' : 'Off'}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleStatus(u)}
-                        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium hover:bg-slate-50 cursor-pointer"
-                      >
-                        {u.status === 'active' ? (
-                          <>
-                            <UserX className="h-3 w-3 text-red-700" />
-                            Suspend
-                          </>
-                        ) : (
-                          <>
-                            <UserCheck className="h-3 w-3 text-emerald-700" />
-                            Activate
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleResetPassword(u)}
-                        className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium hover:bg-slate-50 cursor-pointer"
-                      >
-                        Reset PW
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table containerClassName="max-h-[480px] overflow-y-auto" className="text-xs">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Account</TableHead>
+              <TableHead>Role</TableHead>
+              <TableHead>Scope</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>MFA</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {users.map((u) => (
+              <TableRow key={u.id}>
+                <TableCell>
+                  <div className="font-medium text-foreground">{u.full_name}</div>
+                  <div className="font-mono text-[11px] text-muted-foreground">
+                    @{u.username} · {u.email}
+                  </div>
+                </TableCell>
+                <TableCell className="font-mono font-semibold text-foreground">{u.role_code}</TableCell>
+                <TableCell className="font-mono text-muted-foreground">
+                  {u.centre_code ?? u.setter_code ?? u.trustee_code ?? 'GLOBAL'}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge
+                    size="sm"
+                    status={u.status === 'active' ? 'success' : 'failed'}
+                    label={u.status.toUpperCase()}
+                  />
+                </TableCell>
+                <TableCell className="font-mono text-muted-foreground">
+                  {u.mfa_enabled ? 'Enabled' : 'Off'}
+                </TableCell>
+                <TableCell className="text-right">
+                  <div className="inline-flex items-center gap-2">
+                    <Dialog>
+                      <DialogTrigger asChild>
+                        <Button size="sm" variant="outline">
+                          View Details
+                        </Button>
+                      </DialogTrigger>
+                      <DialogContent className="max-w-md">
+                        <DialogHeader>
+                          <DialogTitle>{u.full_name}</DialogTitle>
+                          <DialogDescription>
+                            @{u.username} · Role: {u.role_code}
+                          </DialogDescription>
+                        </DialogHeader>
+                        <div className="grid grid-cols-2 gap-3 text-xs">
+                          <div className="col-span-2 rounded-lg border border-border p-3">
+                            <div className="text-muted-foreground">Email</div>
+                            <div className="mt-1 font-mono text-foreground break-all">{u.email}</div>
+                          </div>
+                          <div className="rounded-lg border border-border p-3">
+                            <div className="text-muted-foreground">Scope Binding</div>
+                            <div className="mt-1 font-mono font-semibold text-foreground">
+                              {u.centre_code ?? u.setter_code ?? u.trustee_code ?? 'GLOBAL'}
+                            </div>
+                          </div>
+                          <div className="rounded-lg border border-border p-3">
+                            <div className="text-muted-foreground">MFA State</div>
+                            <div className="mt-1 font-mono font-semibold text-foreground">
+                              {u.mfa_enabled ? 'TOTP Enforced' : 'Disabled'}
+                            </div>
+                          </div>
+                        </div>
+                      </DialogContent>
+                    </Dialog>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setConfirmAction({ kind: 'toggle_user', user: u })}
+                    >
+                      {u.status === 'active' ? (
+                        <>
+                          <UserX className="h-3 w-3 text-destructive" />
+                          Suspend
+                        </>
+                      ) : (
+                        <>
+                          <UserCheck className="h-3 w-3 text-emerald-700 dark:text-emerald-400" />
+                          Activate
+                        </>
+                      )}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setConfirmAction({ kind: 'reset_pw', user: u })}
+                    >
+                      Reset PW
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </div>
 
       {/* Role Permissions & Active Sessions */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900">Role Permission Matrix (Default-Deny)</h2>
+        <div className="gp-card p-5 space-y-3">
+          <h2 className="text-sm font-semibold text-foreground">Role Permission Matrix (Default-Deny)</h2>
           <div className="space-y-2.5">
             {rolesData?.roles.map((r) => (
-              <div key={r.id} className="rounded border border-slate-200 bg-slate-50 p-3 text-xs">
-                <div className="flex items-center justify-between font-mono font-semibold text-slate-900">
+              <div key={r.id} className="rounded-lg border border-border bg-muted/60 p-3 text-xs">
+                <div className="flex items-center justify-between font-mono font-semibold text-foreground">
                   <span>{r.code}</span>
-                  <span className="text-slate-500">{r.portal_prefix}</span>
+                  <span className="text-muted-foreground">{r.portal_prefix}</span>
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {r.permissions.map((p) => (
                     <span
                       key={p}
-                      className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700"
+                      className="rounded-md border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-foreground/90"
                     >
                       {p}
                     </span>
@@ -366,47 +420,112 @@ export function AdminUsersPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900">Recent & Active Sessions</h2>
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="px-3 py-2">User</th>
-                  <th className="px-3 py-2">Role</th>
-                  <th className="px-3 py-2">State</th>
-                  <th className="px-3 py-2">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {sessions.slice(0, 12).map((s) => (
-                  <tr key={s.id}>
-                    <td className="px-3 py-2 font-mono text-slate-800">@{s.username}</td>
-                    <td className="px-3 py-2 font-mono text-slate-600">{s.role_code}</td>
-                    <td className="px-3 py-2">
-                      <StatusBadge
-                        label={s.is_revoked ? 'REVOKED' : s.is_expired ? 'EXPIRED' : 'ACTIVE'}
-                        tone={!s.is_revoked && !s.is_expired ? 'pass' : 'fail'}
-                      />
-                    </td>
-                    <td className="px-3 py-2">
-                      {!s.is_revoked && !s.is_expired && (
-                        <button
-                          type="button"
-                          onClick={() => void adminRbacApi.revokeSession(s.id).then(loadAll)}
-                          className="rounded border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-800 cursor-pointer"
-                        >
-                          Revoke
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <div className="gp-card p-5 space-y-3">
+          <h2 className="text-sm font-semibold text-foreground">Recent &amp; Active Sessions</h2>
+          <Table containerClassName="max-h-72 overflow-y-auto rounded-lg border border-border" className="text-xs">
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="h-9 px-3 py-2">User</TableHead>
+                <TableHead className="h-9 px-3 py-2">Role</TableHead>
+                <TableHead className="h-9 px-3 py-2">State</TableHead>
+                <TableHead className="h-9 px-3 py-2">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {sessions.slice(0, 12).map((s) => (
+                <TableRow key={s.id}>
+                  <TableCell className="px-3 py-2 font-mono text-foreground">@{s.username}</TableCell>
+                  <TableCell className="px-3 py-2 font-mono text-muted-foreground">{s.role_code}</TableCell>
+                  <TableCell className="px-3 py-2">
+                    <StatusBadge
+                      size="sm"
+                      status={
+                        s.is_revoked
+                          ? 'failed'
+                          : s.is_expired
+                            ? 'expired'
+                            : 'success'
+                      }
+                      label={s.is_revoked ? 'REVOKED' : s.is_expired ? 'EXPIRED' : 'ACTIVE'}
+                    />
+                  </TableCell>
+                  <TableCell className="px-3 py-2">
+                    {!s.is_revoked && !s.is_expired && (
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        onClick={() =>
+                          setConfirmAction({
+                            kind: 'revoke_session',
+                            sessionId: s.id,
+                            username: s.username,
+                          })
+                        }
+                        className="h-7 px-2 text-[11px]"
+                      >
+                        Revoke
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </div>
       </div>
+
+      <ConfirmActionDialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(open) => !open && setConfirmAction(null)}
+        title={
+          confirmAction?.kind === 'toggle_user'
+            ? confirmAction.user.status === 'active'
+              ? `Suspend user @${confirmAction.user.username}?`
+              : `Activate user @${confirmAction.user.username}?`
+            : confirmAction?.kind === 'reset_pw'
+              ? `Issue password reset for @${confirmAction.user.username}?`
+              : confirmAction?.kind === 'revoke_session'
+                ? `Revoke active session for @${confirmAction.username}?`
+                : ''
+        }
+        description={
+          confirmAction?.kind === 'toggle_user'
+            ? confirmAction.user.status === 'active'
+              ? `Suspending ${confirmAction.user.full_name} immediately blocks portal sign-in and revokes active sessions.`
+              : `Activating ${confirmAction.user.full_name} restores portal access under role ${confirmAction.user.role_code}.`
+            : confirmAction?.kind === 'reset_pw'
+              ? `A one-time password reset token will be generated for ${confirmAction.user.full_name}.`
+              : confirmAction?.kind === 'revoke_session'
+                ? `The user @${confirmAction.username} will be logged out immediately from that session.`
+                : ''
+        }
+        confirmLabel={
+          confirmAction?.kind === 'toggle_user'
+            ? confirmAction.user.status === 'active'
+              ? 'Suspend Account'
+              : 'Activate Account'
+            : confirmAction?.kind === 'reset_pw'
+              ? 'Reset Password'
+              : 'Revoke Session'
+        }
+        tone={
+          (confirmAction?.kind === 'toggle_user' && confirmAction.user.status === 'active') ||
+          confirmAction?.kind === 'revoke_session'
+            ? 'destructive'
+            : 'default'
+        }
+        onConfirm={async () => {
+          if (!confirmAction) return;
+          if (confirmAction.kind === 'toggle_user') {
+            await handleToggleStatus(confirmAction.user);
+          } else if (confirmAction.kind === 'reset_pw') {
+            await handleResetPassword(confirmAction.user);
+          } else if (confirmAction.kind === 'revoke_session') {
+            await adminRbacApi.revokeSession(confirmAction.sessionId);
+            await loadAll();
+          }
+        }}
+      />
     </div>
   );
 }
@@ -453,54 +572,61 @@ export function AdminSecurityPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-end justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Global Security Audit & Centre Incidents
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Platform-wide authentication logs, permission denials, and centre-level examination incidents.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
-        </button>
-      </div>
+      <CorbelPageHeader
+        eyebrow="Platform Security Operations"
+        title="Global Security Audit & Centre Incidents"
+        description="Platform-wide authentication logs, permission denials, and centre-level examination incidents."
+        actions={
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="gp-btn-secondary px-3 py-2 text-xs cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Refresh
+          </button>
+        }
+      />
 
       {incidents.length > 0 && (
-        <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3">
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <ShieldAlert className="h-4 w-4 text-amber-700" />
+        <div className="gp-card p-5 space-y-3">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <ShieldAlert className="h-4 w-4 text-amber-700 dark:text-amber-400" />
             Reported Centre Incidents ({incidents.length})
           </h2>
           <div className="space-y-2">
             {incidents.map((inc) => (
-              <div key={inc.id} className="rounded border border-slate-200 bg-slate-50 p-3 text-xs">
-                <div className="flex items-center justify-between font-mono font-semibold text-slate-900">
+              <div key={inc.id} className="rounded-lg border border-border bg-muted/60 p-3 text-xs">
+                <div className="flex items-center justify-between font-mono font-semibold text-foreground">
                   <span>
                     {inc.incident_code} · {inc.centre_code} · {inc.title}
                   </span>
-                  <StatusBadge label={inc.severity.toUpperCase()} tone="warn" />
+                  <StatusBadge
+                    size="sm"
+                    status={
+                      inc.severity === 'critical' || inc.severity === 'high'
+                        ? 'failed'
+                        : inc.severity === 'medium'
+                          ? 'in_review'
+                          : 'pending'
+                    }
+                    label={inc.severity.toUpperCase()}
+                  />
                 </div>
-                <p className="mt-1 text-slate-600">{inc.description}</p>
+                <p className="mt-1 text-muted-foreground">{inc.description}</p>
               </div>
             ))}
           </div>
         </div>
       )}
 
-      <div className="rounded-lg border border-[#E2E8F0] bg-white overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs">
-          <span className="font-semibold text-slate-800">Authentication & RBAC Audit Logs</span>
+      <div className="gp-card overflow-hidden">
+        <div className="flex items-center justify-between border-b border-border bg-muted/60 px-4 py-3 text-xs">
+          <span className="font-semibold text-foreground">Authentication &amp; RBAC Audit Logs</span>
           <select
             value={outcome}
             onChange={(e) => setOutcome(e.target.value)}
-            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs"
+            className="gp-input px-2.5 py-1 text-xs"
           >
             <option value="">All Outcomes</option>
             <option value="success">Success</option>
@@ -508,42 +634,41 @@ export function AdminSecurityPage() {
             <option value="error">Error</option>
           </select>
         </div>
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600">
-              <tr>
-                <th className="px-4 py-2.5">Actor</th>
-                <th className="px-4 py-2.5">Role</th>
-                <th className="px-4 py-2.5">Action</th>
-                <th className="px-4 py-2.5">Resource</th>
-                <th className="px-4 py-2.5">Outcome</th>
-                <th className="px-4 py-2.5">Timestamp</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {audit.map((a) => (
-                <tr key={a.id}>
-                  <td className="px-4 py-2 font-mono text-slate-900">@{a.actor_username}</td>
-                  <td className="px-4 py-2 font-mono text-slate-600">{a.actor_role}</td>
-                  <td className="px-4 py-2 font-mono text-slate-800">{a.action}</td>
-                  <td className="px-4 py-2 font-mono text-slate-600">
-                    {a.resource_type}
-                    {a.resource_id ? `:${a.resource_id}` : ''}
-                  </td>
-                  <td className="px-4 py-2">
-                    <StatusBadge
-                      label={a.outcome.toUpperCase()}
-                      tone={a.outcome === 'success' ? 'pass' : 'fail'}
-                    />
-                  </td>
-                  <td className="px-4 py-2 font-mono text-[11px] text-slate-500">
-                    {new Date(a.created_at).toLocaleString()}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table containerClassName="max-h-[560px] overflow-y-auto" className="text-xs">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Actor</TableHead>
+              <TableHead>Role</TableHead>
+              <TableHead>Action</TableHead>
+              <TableHead>Resource</TableHead>
+              <TableHead>Outcome</TableHead>
+              <TableHead>Timestamp</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {audit.map((a) => (
+              <TableRow key={a.id}>
+                <TableCell className="font-mono text-foreground">@{a.actor_username}</TableCell>
+                <TableCell className="font-mono text-muted-foreground">{a.actor_role}</TableCell>
+                <TableCell className="font-mono text-foreground/90">{a.action}</TableCell>
+                <TableCell className="font-mono text-muted-foreground">
+                  {a.resource_type}
+                  {a.resource_id ? `:${a.resource_id}` : ''}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge
+                    size="sm"
+                    status={a.outcome === 'success' ? 'success' : 'failed'}
+                    label={a.outcome.toUpperCase()}
+                  />
+                </TableCell>
+                <TableCell className="font-mono text-[11px] text-muted-foreground">
+                  {new Date(a.created_at).toLocaleString()}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </div>
     </div>
   );

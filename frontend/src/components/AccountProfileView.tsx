@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { KeyRound, ShieldCheck, ShieldOff } from 'lucide-react';
 import { authApi } from '../api/authClient';
-import { StatusBadge } from './StatusBadge';
+import { StatusBadge } from '@/components/ui/status-badge';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import type { AuthenticatedUser } from '../types/rbac';
 
 interface AccountProfileViewProps {
@@ -79,63 +87,63 @@ export function AccountProfileView({ user, onUserUpdated }: AccountProfileViewPr
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-          Profile & Security Settings
+        <h1 className="text-xl font-semibold tracking-tight text-foreground">
+          Profile &amp; Security Settings
         </h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <p className="mt-1 text-sm text-muted-foreground">
           Inspect your assigned role, effective default-deny permissions, password controls, and TOTP MFA status.
         </p>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="gp-card p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-border pb-3">
             <div>
-              <div className="text-base font-semibold text-slate-900">{user.full_name}</div>
-              <div className="font-mono text-xs text-slate-500">
+              <div className="text-base font-semibold text-foreground">{user.full_name}</div>
+              <div className="font-mono text-xs text-muted-foreground">
                 @{user.username} · {user.email}
               </div>
             </div>
             <StatusBadge
+              status={user.status === 'active' ? 'success' : 'failed'}
               label={user.status.toUpperCase()}
-              tone={user.status === 'active' ? 'pass' : 'fail'}
             />
           </div>
 
           <dl className="grid grid-cols-2 gap-3 text-xs">
             <div>
-              <dt className="text-slate-500">Assigned Role</dt>
-              <dd className="mt-0.5 font-mono font-semibold text-slate-900">{user.role_code}</dd>
+              <dt className="text-muted-foreground">Assigned Role</dt>
+              <dd className="mt-0.5 font-mono font-semibold text-foreground">{user.role_code}</dd>
             </div>
             <div>
-              <dt className="text-slate-500">Portal Scope</dt>
-              <dd className="mt-0.5 font-mono text-slate-900">
+              <dt className="text-muted-foreground">Portal Scope</dt>
+              <dd className="mt-0.5 font-mono text-foreground">
                 {user.centre_code ?? user.setter_code ?? user.trustee_code ?? user.portal_prefix}
               </dd>
             </div>
             <div>
-              <dt className="text-slate-500">MFA Posture</dt>
-              <dd className="mt-0.5 font-mono text-slate-900">
+              <dt className="text-muted-foreground">MFA Posture</dt>
+              <dd className="mt-0.5 font-mono text-foreground">
                 {user.mfa_enabled ? 'TOTP Enabled' : 'Disabled'}
               </dd>
             </div>
             <div>
-              <dt className="text-slate-500">Last Login</dt>
-              <dd className="mt-0.5 font-mono text-slate-700">
+              <dt className="text-muted-foreground">Last Login</dt>
+              <dd className="mt-0.5 font-mono text-muted-foreground">
                 {user.last_login_at ? new Date(user.last_login_at).toLocaleString() : 'Current Session'}
               </dd>
             </div>
           </dl>
 
           <div>
-            <div className="text-xs font-semibold text-slate-700">
+            <div className="text-xs font-medium text-muted-foreground">
               Effective Permissions ({user.permissions.length})
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {user.permissions.map((perm) => (
                 <span
                   key={perm}
-                  className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-700"
+                  className="rounded-md border border-border bg-muted/60 px-2 py-0.5 font-mono text-[11px] text-foreground"
                 >
                   {perm}
                 </span>
@@ -148,18 +156,18 @@ export function AccountProfileView({ user, onUserUpdated }: AccountProfileViewPr
           {/* Password Update */}
           <form
             onSubmit={(e) => void handleChangePassword(e)}
-            className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3"
+            className="gp-card p-5 space-y-3"
           >
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <KeyRound className="h-4 w-4 text-slate-700" />
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <KeyRound className="h-4 w-4 text-foreground" />
               Update Account Password
             </h2>
             {pwMsg && (
               <div
-                className={`rounded border px-3 py-2 text-xs ${
+                className={`rounded-lg border px-3 py-2 text-xs ${
                   pwMsg.tone === 'pass'
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                    : 'border-red-200 bg-red-50 text-red-800'
+                    ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                    : 'border-destructive/30 bg-destructive/10 text-destructive'
                 }`}
               >
                 {pwMsg.text}
@@ -171,34 +179,35 @@ export function AccountProfileView({ user, onUserUpdated }: AccountProfileViewPr
                 value={currentPw}
                 onChange={(e) => setCurrentPw(e.target.value)}
                 placeholder="Current password"
-                className="rounded-md border border-slate-300 px-3 py-2 text-xs"
+                className="gp-input px-3 py-2 text-xs"
               />
               <input
                 type="password"
                 value={newPw}
                 onChange={(e) => setNewPw(e.target.value)}
                 placeholder="New password (min 8 chars)"
-                className="rounded-md border border-slate-300 px-3 py-2 text-xs"
+                className="gp-input px-3 py-2 text-xs"
               />
             </div>
             <button
               type="submit"
-              className="rounded-md bg-[#0D1B2A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#192E47] cursor-pointer"
+              className="gp-btn-primary px-4 py-2 text-xs cursor-pointer"
             >
               Update Password
             </button>
           </form>
 
           {/* TOTP MFA */}
-          <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3">
+          <div className="gp-card p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <ShieldCheck className="h-4 w-4 text-emerald-700" />
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 Multi-Factor Authentication (TOTP)
               </h2>
               <StatusBadge
+                size="sm"
+                status={user.mfa_enabled ? 'success' : 'pending'}
                 label={user.mfa_enabled ? 'ENABLED' : 'OPTIONAL'}
-                tone={user.mfa_enabled ? 'pass' : 'neutral'}
               />
             </div>
 
@@ -206,8 +215,8 @@ export function AccountProfileView({ user, onUserUpdated }: AccountProfileViewPr
               <div
                 className={`rounded border px-3 py-2 text-xs ${
                   mfaMsg.tone === 'pass'
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                    : 'border-red-200 bg-red-50 text-red-800'
+                    ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                    : 'border-destructive/30 bg-destructive/10 text-destructive'
                 }`}
               >
                 {mfaMsg.text}
@@ -218,16 +227,16 @@ export function AccountProfileView({ user, onUserUpdated }: AccountProfileViewPr
               <button
                 type="button"
                 onClick={() => void handleDisableMfa()}
-                className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs font-medium text-red-800 hover:bg-red-100 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive hover:bg-destructive/20 cursor-pointer"
               >
                 <ShieldOff className="h-3.5 w-3.5" />
                 Disable MFA
               </button>
             ) : mfaSetup ? (
-              <div className="space-y-2 rounded border border-slate-200 bg-slate-50 p-3 text-xs">
-                <div className="font-mono text-slate-800">Secret Key: {mfaSetup.secret_b32}</div>
+              <div className="space-y-2 rounded-lg border border-border bg-muted/60 p-3 text-xs">
+                <div className="font-mono text-foreground">Secret Key: {mfaSetup.secret_b32}</div>
                 {mfaSetup.dev_sample_code && (
-                  <div className="font-mono text-emerald-800">
+                  <div className="font-mono text-emerald-700 dark:text-emerald-400">
                     Current Dev TOTP Code: {mfaSetup.dev_sample_code}
                   </div>
                 )}
@@ -237,14 +246,14 @@ export function AccountProfileView({ user, onUserUpdated }: AccountProfileViewPr
                     value={totpCode}
                     onChange={(e) => setTotpCode(e.target.value)}
                     placeholder="Enter 6-digit code"
-                    className="w-36 rounded border border-slate-300 px-2.5 py-1.5 font-mono text-xs"
+                    className="gp-input w-36 px-2.5 py-1.5 font-mono text-xs"
                   />
                   <button
                     type="button"
                     onClick={() => void handleEnableMfa()}
-                    className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+                    className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
                   >
-                    Verify & Enable
+                    Verify &amp; Enable
                   </button>
                 </div>
               </div>
@@ -252,7 +261,7 @@ export function AccountProfileView({ user, onUserUpdated }: AccountProfileViewPr
               <button
                 type="button"
                 onClick={() => void handleSetupMfa()}
-                className="rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                className="gp-btn-secondary px-4 py-2 text-xs cursor-pointer"
               >
                 Configure TOTP Authenticator
               </button>
@@ -263,37 +272,36 @@ export function AccountProfileView({ user, onUserUpdated }: AccountProfileViewPr
 
       {/* Personal Activity History */}
       {user.activity && user.activity.length > 0 && (
-        <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900">Recent Account Activity</h2>
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="px-3 py-2">Action</th>
-                  <th className="px-3 py-2">Resource</th>
-                  <th className="px-3 py-2">Outcome</th>
-                  <th className="px-3 py-2">Timestamp</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {user.activity.map((act) => (
-                  <tr key={act.id}>
-                    <td className="px-3 py-2 font-mono text-slate-900">{act.action}</td>
-                    <td className="px-3 py-2 font-mono text-slate-600">{act.resource_type}</td>
-                    <td className="px-3 py-2">
-                      <StatusBadge
-                        label={act.outcome.toUpperCase()}
-                        tone={act.outcome === 'success' ? 'pass' : 'fail'}
-                      />
-                    </td>
-                    <td className="px-3 py-2 font-mono text-[11px] text-slate-500">
-                      {new Date(act.created_at).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <div className="gp-card p-5 space-y-3">
+          <h2 className="text-sm font-semibold text-foreground">Recent Account Activity</h2>
+          <Table containerClassName="max-h-72 overflow-y-auto rounded-lg border border-border" className="text-xs">
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="h-9 px-3 py-2">Action</TableHead>
+                <TableHead className="h-9 px-3 py-2">Resource</TableHead>
+                <TableHead className="h-9 px-3 py-2">Outcome</TableHead>
+                <TableHead className="h-9 px-3 py-2">Timestamp</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {user.activity.map((act) => (
+                <TableRow key={act.id}>
+                  <TableCell className="px-3 py-2 font-mono text-foreground">{act.action}</TableCell>
+                  <TableCell className="px-3 py-2 font-mono text-muted-foreground">{act.resource_type}</TableCell>
+                  <TableCell className="px-3 py-2">
+                    <StatusBadge
+                      size="sm"
+                      status={act.outcome === 'success' ? 'success' : 'failed'}
+                      label={act.outcome.toUpperCase()}
+                    />
+                  </TableCell>
+                  <TableCell className="px-3 py-2 font-mono text-[11px] text-muted-foreground">
+                    {new Date(act.created_at).toLocaleString()}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </div>
       )}
     </div>

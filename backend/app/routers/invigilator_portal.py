@@ -16,6 +16,7 @@ from app.models import (
     ExaminationAssignment,
     ExamSession,
     Incident,
+    Paper,
     Student,
 )
 from app.services.rbac_service import record_audit_log
@@ -65,6 +66,9 @@ def invigilator_overview(
             .limit(10)
         ).all()
     )
+    latest_paper = db.scalar(
+        select(Paper).where(Paper.centre_id == centre.id).order_by(Paper.id.desc()).limit(1)
+    )
     return {
         "invigilator": {
             "id": ctx.invigilator.id,
@@ -74,6 +78,15 @@ def invigilator_overview(
             "centre_code": centre.code,
             "centre_name": centre.name,
         },
+        "assigned_paper": (
+            {
+                "paper_code": latest_paper.paper_code,
+                "lifecycle_status": latest_paper.lifecycle_status,
+                "bank_version": latest_paper.bank_version,
+            }
+            if latest_paper
+            else None
+        ),
         "metrics": {
             "sessions": len(sessions),
             "candidates": len(assigns),
@@ -116,19 +129,32 @@ def list_assigned_sessions(
             .order_by(ExamSession.id.desc())
         ).all()
     )
-    return [
-        {
-            "id": s.id,
-            "session_code": s.session_code,
-            "title": s.title,
-            "room_code": s.room_code,
-            "status": s.status,
-            "duration_minutes": s.duration_minutes,
-            "scheduled_start": s.scheduled_start.isoformat(),
-            "scheduled_end": s.scheduled_end.isoformat(),
-        }
-        for s in rows
-    ]
+    out_sessions: list[dict[str, Any]] = []
+    for s in rows:
+        paper = db.get(Paper, s.paper_id) if s.paper_id is not None else None
+        if paper is None:
+            paper = db.scalar(
+                select(Paper)
+                .where(Paper.exam_id == s.exam_id, Paper.centre_id == s.centre_id)
+                .order_by(Paper.id.desc())
+                .limit(1)
+            )
+        out_sessions.append(
+            {
+                "id": s.id,
+                "session_code": s.session_code,
+                "title": s.title,
+                "room_code": s.room_code,
+                "status": s.status,
+                "duration_minutes": s.duration_minutes,
+                "scheduled_start": s.scheduled_start.isoformat(),
+                "scheduled_end": s.scheduled_end.isoformat(),
+                "paper_code": paper.paper_code if paper else None,
+                "paper_lifecycle_status": paper.lifecycle_status if paper else "UNASSIGNED",
+                "bank_version": paper.bank_version if paper else None,
+            }
+        )
+    return out_sessions
 
 
 @router.get("/students")

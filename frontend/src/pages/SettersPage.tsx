@@ -1,7 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Edit3, Plus, Search, Trash2, X } from 'lucide-react';
 import { api } from '../api/client';
-import { StatusBadge } from '../components/StatusBadge';
+import { ConfirmActionDialog } from '../components/ConfirmActionDialog';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { CorbelPageHeader } from '@/components/ui/corbel-kit';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import type { Setter, Topic } from '../types/api';
 
 export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<void> }) {
@@ -21,6 +40,7 @@ export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<vo
   const [primaryTopicId, setPrimaryTopicId] = useState<string>('');
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Setter | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -109,11 +129,15 @@ export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<vo
     }
   };
 
-  const handleDelete = async (s: Setter) => {
-    if (!window.confirm(`Delete setter ${s.code} (${s.name})?`)) return;
+  const handleDelete = (s: Setter) => {
+    setDeleteTarget(s);
+  };
+
+  const confirmDeleteSetter = async () => {
+    if (!deleteTarget) return;
     setError(null);
     try {
-      await api.deleteSetter(s.id);
+      await api.deleteSetter(deleteTarget.id);
       await load();
       await onBankMutated();
     } catch (err) {
@@ -123,45 +147,44 @@ export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<vo
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Question Setters</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Manage paper setters, authoring quotas, and per-paper representation limits.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[#0D1B2A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#192D45] cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          Add Setter
-        </button>
-      </div>
+      <CorbelPageHeader
+        eyebrow="Authoring & Quotas"
+        title="Question Setters"
+        description="Manage paper setters, authoring quotas, and per-paper representation limits."
+        actions={
+          <button
+            type="button"
+            onClick={openCreate}
+            className="gp-btn-primary px-3.5 py-2 text-xs cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            Add Setter
+          </button>
+        }
+      />
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      <div className="flex flex-col gap-3 rounded-lg border border-[#E2E8F0] bg-white p-3.5 sm:flex-row sm:items-center">
+      <div className="gp-card flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+          <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-muted-foreground" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter by setter code, name, email, or department..."
-            className="w-full rounded-md border border-slate-300 py-1.5 pr-3 pl-9 text-sm focus:border-blue-600 focus:outline-none"
+            className="gp-input w-full py-1.5 pr-3 pl-9 text-sm"
           />
         </div>
         <select
           value={deptFilter}
           onChange={(e) => setDeptFilter(e.target.value)}
           aria-label="Filter by department"
-          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-blue-600 focus:outline-none"
+          className="gp-input px-3 py-1.5 text-sm"
         >
           <option value="">All Departments ({departments.length})</option>
           {departments.map((d) => (
@@ -172,97 +195,138 @@ export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<vo
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
-              <tr>
-                <th className="px-4 py-3">Code</th>
-                <th className="px-4 py-3">Setter Name</th>
-                <th className="px-4 py-3">Department</th>
-                <th className="px-4 py-3">Primary Topic</th>
-                <th className="px-4 py-3 text-right">Authored Qs</th>
-                <th className="px-4 py-3 text-right">Bank Usage</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
-                    Loading setters...
-                  </td>
-                </tr>
-              ) : filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
-                    No matching setters found.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900">
-                      {s.code}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">{s.name}</div>
-                      <div className="font-mono text-[11px] text-slate-500">{s.email}</div>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-700">{s.department}</td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
-                      {s.primary_topic_name ?? 'Cross-topic'}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
-                      <span className="font-semibold text-slate-900">{s.active_question_count}</span>
-                      <span className="text-slate-400"> / {s.question_count}</span>
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs text-slate-700 tabular-nums">
-                      {s.total_usage.toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge label={s.is_active ? 'Active' : 'Inactive'} tone={s.is_active ? 'pass' : 'neutral'} />
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(s)}
-                          className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-                          aria-label={`Edit ${s.code}`}
-                        >
-                          <Edit3 className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(s)}
-                          className="rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-700 cursor-pointer"
-                          aria-label={`Delete ${s.code}`}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+      <div className="gp-card overflow-hidden">
+        <Table containerClassName="max-h-[560px] overflow-y-auto">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Code</TableHead>
+              <TableHead>Setter Name</TableHead>
+              <TableHead>Department</TableHead>
+              <TableHead>Primary Topic</TableHead>
+              <TableHead className="text-right">Authored Qs</TableHead>
+              <TableHead className="text-right">Bank Usage</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading ? (
+              <TableRow>
+                <TableCell colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
+                  Loading setters...
+                </TableCell>
+              </TableRow>
+            ) : filtered.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
+                  No matching setters found.
+                </TableCell>
+              </TableRow>
+            ) : (
+              filtered.map((s) => (
+                <TableRow key={s.id}>
+                  <TableCell className="font-mono text-xs font-semibold text-foreground">
+                    {s.code}
+                  </TableCell>
+                  <TableCell>
+                    <div className="font-medium text-foreground">{s.name}</div>
+                    <div className="font-mono text-[11px] text-muted-foreground">{s.email}</div>
+                  </TableCell>
+                  <TableCell className="text-xs text-foreground/90">{s.department}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {s.primary_topic_name ?? 'Cross-topic'}
+                  </TableCell>
+                  <TableCell className="text-right font-mono text-xs tabular-nums">
+                    <span className="font-semibold text-foreground">{s.active_question_count}</span>
+                    <span className="text-muted-foreground"> / {s.question_count}</span>
+                  </TableCell>
+                  <TableCell className="text-right font-mono text-xs text-foreground/90 tabular-nums">
+                    {s.total_usage.toLocaleString()}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge
+                      size="sm"
+                      status={s.is_active ? 'success' : 'expired'}
+                      label={s.is_active ? 'Active' : 'Inactive'}
+                    />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="inline-flex items-center gap-1.5">
+                      <Dialog>
+                        <DialogTrigger asChild>
+                          <Button size="sm" variant="outline">
+                            View Details
+                          </Button>
+                        </DialogTrigger>
+                        <DialogContent>
+                          <DialogHeader>
+                            <DialogTitle>{s.name}</DialogTitle>
+                            <DialogDescription>
+                              Setter <span className="font-mono font-semibold text-foreground">{s.code}</span> · {s.department}
+                            </DialogDescription>
+                          </DialogHeader>
+                          <div className="grid grid-cols-2 gap-3 text-xs">
+                            <div className="rounded-lg border border-border p-3">
+                              <div className="text-muted-foreground">Email</div>
+                              <div className="mt-1 font-mono text-foreground break-all">{s.email}</div>
+                            </div>
+                            <div className="rounded-lg border border-border p-3">
+                              <div className="text-muted-foreground">Primary Topic</div>
+                              <div className="mt-1 font-medium text-foreground">
+                                {s.primary_topic_name ?? 'Cross-topic'}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-border p-3">
+                              <div className="text-muted-foreground">Authored Questions</div>
+                              <div className="mt-1 font-mono font-semibold text-foreground">
+                                {s.active_question_count} active / {s.question_count} total
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-border p-3">
+                              <div className="text-muted-foreground">Cumulative Bank Usage</div>
+                              <div className="mt-1 font-mono font-semibold text-foreground">
+                                {s.total_usage.toLocaleString()}
+                              </div>
+                            </div>
+                          </div>
+                        </DialogContent>
+                      </Dialog>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(s)}
+                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                        aria-label={`Edit ${s.code}`}
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(s)}
+                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                        aria-label={`Delete ${s.code}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-xl">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-semibold text-foreground">
                 {editing ? `Edit Setter ${editing.code}` : 'Register Question Setter'}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
                 aria-label="Close modal"
               >
                 <X className="h-4 w-4" />
@@ -271,7 +335,7 @@ export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<vo
             <form onSubmit={(e) => void handleSave(e)} className="mt-4 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="setter-code" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="setter-code" className="block text-xs font-medium text-foreground/90">
                     Code
                   </label>
                   <input
@@ -279,11 +343,11 @@ export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<vo
                     required
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm focus:border-blue-600 focus:outline-none"
+                    className="gp-input mt-1 w-full px-3 py-2 font-mono text-sm"
                   />
                 </div>
                 <div>
-                  <label htmlFor="setter-dept" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="setter-dept" className="block text-xs font-medium text-foreground/90">
                     Department
                   </label>
                   <input
@@ -291,12 +355,12 @@ export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<vo
                     required
                     value={department}
                     onChange={(e) => setDepartment(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    className="gp-input mt-1 w-full px-3 py-2 text-sm"
                   />
                 </div>
               </div>
               <div>
-                <label htmlFor="setter-name" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="setter-name" className="block text-xs font-medium text-foreground/90">
                   Full Name
                 </label>
                 <input
@@ -304,11 +368,11 @@ export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<vo
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  className="gp-input mt-1 w-full px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label htmlFor="setter-email" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="setter-email" className="block text-xs font-medium text-foreground/90">
                   Email Address
                 </label>
                 <input
@@ -317,18 +381,18 @@ export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<vo
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm focus:border-blue-600 focus:outline-none"
+                  className="gp-input mt-1 w-full px-3 py-2 font-mono text-sm"
                 />
               </div>
               <div>
-                <label htmlFor="setter-topic" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="setter-topic" className="block text-xs font-medium text-foreground/90">
                   Primary Topic
                 </label>
                 <select
                   id="setter-topic"
                   value={primaryTopicId}
                   onChange={(e) => setPrimaryTopicId(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  className="gp-input mt-1 w-full px-3 py-2 text-sm"
                 >
                   <option value="">None / Cross-topic</option>
                   {topics.map((t) => (
@@ -338,12 +402,12 @@ export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<vo
                   ))}
                 </select>
               </div>
-              <label className="flex items-center gap-2 text-sm text-slate-700">
+              <label className="flex items-center gap-2 text-sm text-foreground/90">
                 <input
                   type="checkbox"
                   checked={isActive}
                   onChange={(e) => setIsActive(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300"
+                  className="h-4 w-4 rounded border-border text-[var(--chart-2)] focus:ring-[#6D28D9]"
                 />
                 Setter is active
               </label>
@@ -351,14 +415,14 @@ export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<vo
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-md border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="gp-btn-secondary px-3.5 py-2 text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-md bg-[#0D1B2A] px-4 py-2 text-xs font-medium text-white hover:bg-[#192D45] disabled:opacity-60 cursor-pointer"
+                  className="gp-btn-primary px-4 py-2 text-xs cursor-pointer"
                 >
                   {saving ? 'Saving...' : 'Save Setter'}
                 </button>
@@ -367,6 +431,20 @@ export function SettersPage({ onBankMutated }: { onBankMutated: () => Promise<vo
           </div>
         </div>
       )}
+
+      <ConfirmActionDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete this question setter?"
+        description={
+          deleteTarget
+            ? `This action will remove setter ${deleteTarget.code} (${deleteTarget.name}) from the registry.`
+            : ''
+        }
+        confirmLabel="Delete Setter"
+        tone="destructive"
+        onConfirm={confirmDeleteSetter}
+      />
     </div>
   );
 }

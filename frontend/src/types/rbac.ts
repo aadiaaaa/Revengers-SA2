@@ -112,8 +112,14 @@ export interface SetterOverview {
     medium: number;
     hard: number;
     total_usage: number;
+    papers_referenced?: number;
     target_quota: number;
   };
+  exam_contributions?: Array<{
+    exam_id: number;
+    exam_code: string;
+    papers_referencing_questions: number;
+  }>;
   topic_breakdown: Array<{
     topic_id: number;
     topic_code: string;
@@ -148,8 +154,23 @@ export interface CentreOverview {
     sessions: number;
     packages: number;
     packages_verified: number;
+    assigned_papers?: number;
     open_incidents: number;
   };
+  latest_paper?: {
+    paper_id: number;
+    paper_code: string;
+    exam_id: number;
+    job_id: number;
+    bank_version: string;
+    lifecycle_status: string;
+    merkle_registry_id: number | null;
+    merkle_leaf_hash: string | null;
+    merkle_root: string | null;
+    release_request_id: number | null;
+    authorized_at: string | null;
+    released_at: string | null;
+  } | null;
   release_status: {
     latest_request_code: string | null;
     latest_request_status: string;
@@ -166,6 +187,31 @@ export interface CentreOverview {
   }>;
 }
 
+export interface CentrePaperFeedItem {
+  paper_id: number;
+  paper_code: string;
+  exam_id: number;
+  exam_code: string;
+  job_id: number;
+  centre_id: number;
+  centre_code: string;
+  bank_version: string;
+  lifecycle_status: string;
+  creator_username: string;
+  question_set_hash: string;
+  merkle_registry_id: number | null;
+  merkle_leaf_hash: string | null;
+  merkle_root: string | null;
+  merkle_verified: boolean;
+  package_code: string | null;
+  package_integrity_status: string | null;
+  release_request_id: number | null;
+  release_status: string | null;
+  authorized_at: string | null;
+  released_at: string | null;
+  created_at: string;
+}
+
 export interface InvigilatorOverview {
   invigilator: {
     id: number;
@@ -175,6 +221,11 @@ export interface InvigilatorOverview {
     centre_code: string;
     centre_name: string;
   };
+  assigned_paper?: {
+    paper_code: string;
+    lifecycle_status: string;
+    bank_version: string;
+  } | null;
   metrics: {
     sessions: number;
     candidates: number;
@@ -194,6 +245,15 @@ export interface InvigilatorOverview {
   }>;
 }
 
+export type StudentExamState =
+  | 'ASSIGNED'
+  | 'AWAITING_AUTHORIZATION'
+  | 'AUTHORIZED'
+  | 'READY'
+  | 'IN_PROGRESS'
+  | 'SUBMITTED'
+  | 'EXPIRED';
+
 export interface StudentOverview {
   student: {
     id: number;
@@ -210,12 +270,22 @@ export interface StudentOverview {
     session_code: string;
     room_code: string;
     seat_number: string;
+    scheduled_start: string;
     duration_minutes: number;
-    remaining_seconds: number;
-    submission_status: 'not_started' | 'in_progress' | 'submitted';
-    answered_count: number;
-    total_questions: number;
+    exam_state: StudentExamState;
+    submission_status: 'not_started' | 'in_progress' | 'submitted' | 'expired';
+    can_start: boolean;
+    exam_unlocked: boolean;
+    availability_title: string;
+    availability_message: string;
+    remaining_seconds: number | null;
+    started_at: string | null;
+    expires_at: string | null;
     submitted_at: string | null;
+    expired_at: string | null;
+    server_time: string;
+    answered_count: number | null;
+    total_questions: number | null;
   } | null;
   notifications: Array<{ id: string; title: string; detail: string }>;
   recent_activity: Array<{
@@ -234,10 +304,15 @@ export interface StudentExamPayload {
   room_code: string;
   seat_number: string;
   duration_minutes: number;
+  exam_state: StudentExamState;
+  started_at: string | null;
+  expires_at: string | null;
+  server_time: string;
   remaining_seconds: number;
   instructions: string;
-  submission_status: 'not_started' | 'in_progress' | 'submitted';
+  submission_status: 'not_started' | 'in_progress' | 'submitted' | 'expired';
   submitted_at: string | null;
+  expired_at: string | null;
   responses: Record<string, 'A' | 'B' | 'C' | 'D'>;
   questions: Array<{
     position: number;

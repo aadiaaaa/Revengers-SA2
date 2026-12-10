@@ -1,10 +1,30 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ClipboardList, LayoutDashboard, ShieldAlert, UserCheck } from 'lucide-react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { invigilatorApi } from '../../api/authClient';
 import { AccountProfileView } from '../../components/AccountProfileView';
+import { ConfirmActionDialog } from '../../components/ConfirmActionDialog';
 import { PortalShell } from '../../components/PortalShell';
-import { StatusBadge } from '../../components/StatusBadge';
+import type { NotificationMenuItem } from '@/components/ui/notifications-menu';
+import { StatusBadge, mapStatusVariant } from '@/components/ui/status-badge';
+import { CorbelMetricCard, CorbelPageHeader } from '@/components/ui/corbel-kit';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import type { DatabaseHealthState } from '../../types/api';
 import type { AuthenticatedUser, InvigilatorOverview } from '../../types/rbac';
 
@@ -42,6 +62,11 @@ export function InvigilatorPortalApp({
     description: '',
     student_id: '',
   });
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: 'attendance'; assignmentId: number; candidateName: string; status: 'absent' | 'flagged' }
+    | { kind: 'incident' }
+    | null
+  >(null);
 
   const loadAll = useCallback(async () => {
     const [ov, se, st, inc] = await Promise.all([
@@ -60,8 +85,12 @@ export function InvigilatorPortalApp({
     void loadAll();
   }, [loadAll]);
 
-  async function handleFileIncident(e: React.FormEvent) {
+  function handleFileIncident(e: React.FormEvent) {
     e.preventDefault();
+    setConfirmAction({ kind: 'incident' });
+  }
+
+  async function executeFileIncident() {
     await invigilatorApi.createIncident({
       severity: incForm.severity,
       category: incForm.category,
@@ -74,6 +103,33 @@ export function InvigilatorPortalApp({
     await loadAll();
   }
 
+  const invigilatorNotifications = useMemo<NotificationMenuItem[]>(
+    () =>
+      incidents.map((inc) => ({
+        id: inc.id,
+        category: 'incident' as const,
+        user: {
+          name: inc.incident_code,
+          fallback: 'RM',
+        },
+        action: inc.title,
+        target: inc.status?.toUpperCase(),
+        content: inc.description,
+        timestamp: inc.created_at
+          ? new Date(inc.created_at).toLocaleString()
+          : 'Room Session',
+        isRead: inc.status === 'resolved',
+        severity:
+          inc.severity === 'critical' ||
+          inc.severity === 'high' ||
+          inc.severity === 'medium' ||
+          inc.severity === 'low'
+            ? inc.severity
+            : 'info',
+      })),
+    [incidents],
+  );
+
   return (
     <PortalShell
       portalTitle="Invigilator Room Monitor"
@@ -83,10 +139,11 @@ export function InvigilatorPortalApp({
       user={user}
       dbState={dbState}
       notificationsCount={overview?.metrics.open_incidents ?? 0}
+      notifications={invigilatorNotifications}
       onLogout={onLogout}
     >
       {msg && (
-        <div className="mb-4 rounded border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-900">
+        <div className="mb-4 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
           {msg}
         </div>
       )}
@@ -98,14 +155,19 @@ export function InvigilatorPortalApp({
           element={
             overview && (
               <div className="space-y-6">
-                <div>
-                  <h1 className="text-2xl font-semibold text-slate-900">
-                    Room Proctor Dashboard · {overview.invigilator.assigned_room}
-                  </h1>
-                  <p className="text-sm text-slate-600">
-                    {overview.invigilator.centre_code} · {overview.invigilator.centre_name} (Answer keys & paper factory remain blocked).
-                  </p>
-                </div>
+                <CorbelPageHeader
+                  eyebrow="Examination Room Control"
+                  title={`Room Proctor Dashboard · ${overview.invigilator.assigned_room}`}
+                  description={
+                    <>
+                      {overview.invigilator.centre_code} · {overview.invigilator.centre_name}
+                      {overview.assigned_paper
+                        ? ` · Paper ${overview.assigned_paper.paper_code} (${overview.assigned_paper.lifecycle_status})`
+                        : ' (No assigned paper yet)'}{' '}
+                      · Answer keys &amp; paper factory remain blocked.
+                    </>
+                  }
+                />
 
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
                   {[
@@ -115,11 +177,13 @@ export function InvigilatorPortalApp({
                     ['Submitted', overview.metrics.submitted],
                     ['Flagged', overview.metrics.flagged],
                     ['Open Alerts', overview.metrics.open_incidents],
-                  ].map(([k, v]) => (
-                    <div key={String(k)} className="rounded-lg border border-[#E2E8F0] bg-white p-4">
-                      <div className="text-xs text-slate-500">{k}</div>
-                      <div className="mt-1 font-mono text-xl font-semibold text-slate-900">{v}</div>
-                    </div>
+                  ].map(([k, v], idx) => (
+                    <CorbelMetricCard
+                      key={String(k)}
+                      surface={idx === 2 ? 'accent' : 'default'}
+                      label={String(k)}
+                      value={v}
+                    />
                   ))}
                 </div>
               </div>
@@ -130,32 +194,90 @@ export function InvigilatorPortalApp({
         <Route
           path="sessions"
           element={
-            <div className="rounded-lg border border-[#E2E8F0] bg-white overflow-hidden">
-              <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-900">
+            <div className="gp-card overflow-hidden">
+              <div className="border-b border-border bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground">
                 Assigned Examination Sessions ({sessions.length})
               </div>
-              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                <thead className="bg-slate-50 text-slate-600">
-                  <tr>
-                    <th className="px-4 py-2.5">Code</th>
-                    <th className="px-4 py-2.5">Title</th>
-                    <th className="px-4 py-2.5">Room</th>
-                    <th className="px-4 py-2.5">Duration</th>
-                    <th className="px-4 py-2.5">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
+              <Table containerClassName="max-h-[480px] overflow-y-auto" className="text-xs">
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead>Code</TableHead>
+                    <TableHead>Title</TableHead>
+                    <TableHead>Assigned Paper</TableHead>
+                    <TableHead>Room</TableHead>
+                    <TableHead>Duration</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Details</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {sessions.map((s) => (
-                    <tr key={s.id}>
-                      <td className="px-4 py-2 font-mono">{s.session_code}</td>
-                      <td className="px-4 py-2">{s.title}</td>
-                      <td className="px-4 py-2 font-mono">{s.room_code}</td>
-                      <td className="px-4 py-2 font-mono">{s.duration_minutes} mins</td>
-                      <td className="px-4 py-2"><StatusBadge label={s.status.toUpperCase()} tone="pass" /></td>
-                    </tr>
+                    <TableRow key={s.id}>
+                      <TableCell className="font-mono text-foreground">{s.session_code}</TableCell>
+                      <TableCell className="text-foreground">{s.title}</TableCell>
+                      <TableCell className="font-mono text-[11px] text-muted-foreground">
+                        {s.paper_code ?? 'Pending'} · {s.paper_lifecycle_status ?? 'UNASSIGNED'}
+                      </TableCell>
+                      <TableCell className="font-mono text-muted-foreground">{s.room_code}</TableCell>
+                      <TableCell className="font-mono text-muted-foreground">{s.duration_minutes} mins</TableCell>
+                      <TableCell>
+                        <StatusBadge
+                          size="sm"
+                          status={mapStatusVariant(s.status)}
+                          label={s.status.toUpperCase()}
+                        />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Dialog>
+                          <DialogTrigger asChild>
+                            <Button size="sm" variant="outline">
+                              View Details
+                            </Button>
+                          </DialogTrigger>
+                          <DialogContent className="max-w-md">
+                            <DialogHeader>
+                              <DialogTitle>{s.title}</DialogTitle>
+                              <DialogDescription>
+                                Session {s.session_code} · Room {s.room_code}
+                              </DialogDescription>
+                            </DialogHeader>
+                            <div className="grid grid-cols-2 gap-3 text-xs">
+                              <div className="rounded-lg border border-border p-3">
+                                <div className="text-muted-foreground">Assigned Paper</div>
+                                <div className="mt-1 font-mono font-semibold text-foreground">
+                                  {s.paper_code ?? 'Pending'}
+                                </div>
+                              </div>
+                              <div className="rounded-lg border border-border p-3">
+                                <div className="text-muted-foreground">Lifecycle State</div>
+                                <div className="mt-1 font-mono font-semibold text-foreground">
+                                  {s.paper_lifecycle_status ?? 'UNASSIGNED'}
+                                </div>
+                              </div>
+                              <div className="rounded-lg border border-border p-3">
+                                <div className="text-muted-foreground">Duration</div>
+                                <div className="mt-1 font-mono font-semibold text-foreground">
+                                  {s.duration_minutes} minutes
+                                </div>
+                              </div>
+                              <div className="rounded-lg border border-border p-3">
+                                <div className="text-muted-foreground">Session Status</div>
+                                <div className="mt-1">
+                                  <StatusBadge
+                                    size="sm"
+                                    status={mapStatusVariant(s.status)}
+                                    label={s.status.toUpperCase()}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          </DialogContent>
+                        </Dialog>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           }
         />
@@ -163,54 +285,121 @@ export function InvigilatorPortalApp({
         <Route
           path="attendance"
           element={
-            <div className="rounded-lg border border-[#E2E8F0] bg-white overflow-hidden">
-              <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-900">
+            <div className="gp-card overflow-hidden">
+              <div className="border-b border-border bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground">
                 Candidate Attendance & Live Submission Progress ({students.length})
               </div>
-              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                <thead className="bg-slate-50 text-slate-600">
-                  <tr>
-                    <th className="px-4 py-2.5">Seat</th>
-                    <th className="px-4 py-2.5">Candidate</th>
-                    <th className="px-4 py-2.5">Answered</th>
-                    <th className="px-4 py-2.5">Submission</th>
-                    <th className="px-4 py-2.5">Attendance</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
+              <Table containerClassName="max-h-[560px] overflow-y-auto" className="text-xs">
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead>Seat</TableHead>
+                    <TableHead>Candidate</TableHead>
+                    <TableHead>Answered</TableHead>
+                    <TableHead>Submission</TableHead>
+                    <TableHead>Attendance</TableHead>
+                    <TableHead className="text-right">Details</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {students.map((st) => (
-                    <tr key={st.assignment_id}>
-                      <td className="px-4 py-2 font-mono font-semibold">{st.seat_number}</td>
-                      <td className="px-4 py-2">
-                        {st.full_name} <span className="font-mono text-slate-500">({st.candidate_code})</span>
-                      </td>
-                      <td className="px-4 py-2 font-mono">{st.answered_count}</td>
-                      <td className="px-4 py-2">
+                    <TableRow key={st.assignment_id}>
+                      <TableCell className="font-mono font-semibold text-foreground">{st.seat_number}</TableCell>
+                      <TableCell className="text-foreground">
+                        {st.full_name} <span className="font-mono text-muted-foreground">({st.candidate_code})</span>
+                      </TableCell>
+                      <TableCell className="font-mono text-foreground/90">{st.answered_count}</TableCell>
+                      <TableCell>
                         <StatusBadge
+                          size="sm"
+                          status={
+                            st.submission_status === 'submitted'
+                              ? 'submitted'
+                              : st.submission_status === 'in_progress'
+                                ? 'in_progress'
+                                : st.submission_status === 'expired'
+                                  ? 'expired'
+                                  : 'pending'
+                          }
                           label={st.submission_status.toUpperCase()}
-                          tone={st.submission_status === 'submitted' ? 'pass' : 'warn'}
                         />
-                      </td>
-                      <td className="px-4 py-2">
+                      </TableCell>
+                      <TableCell>
                         <select
                           value={st.attendance_status}
-                          onChange={(e) =>
-                            void invigilatorApi
-                              .markAttendance(st.assignment_id, e.target.value as any)
-                              .then(loadAll)
-                          }
-                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-mono"
+                          onChange={(e) => {
+                            const next = e.target.value as 'present' | 'pending' | 'absent' | 'flagged';
+                            if (next === 'absent' || next === 'flagged') {
+                              setConfirmAction({
+                                kind: 'attendance',
+                                assignmentId: st.assignment_id,
+                                candidateName: `${st.full_name} (${st.candidate_code})`,
+                                status: next,
+                              });
+                            } else {
+                              void invigilatorApi.markAttendance(st.assignment_id, next).then(loadAll);
+                            }
+                          }}
+                          className="gp-input px-2 py-1 text-xs font-mono"
                         >
                           <option value="present">present</option>
                           <option value="pending">pending</option>
                           <option value="absent">absent</option>
                           <option value="flagged">flagged</option>
                         </select>
-                      </td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Dialog>
+                          <DialogTrigger asChild>
+                            <Button size="sm" variant="outline">
+                              View Details
+                            </Button>
+                          </DialogTrigger>
+                          <DialogContent className="max-w-md">
+                            <DialogHeader>
+                              <DialogTitle>{st.full_name}</DialogTitle>
+                              <DialogDescription>
+                                Candidate {st.candidate_code} · Seat {st.seat_number}
+                              </DialogDescription>
+                            </DialogHeader>
+                            <div className="grid grid-cols-2 gap-3 text-xs">
+                              <div className="rounded-lg border border-border p-3">
+                                <div className="text-muted-foreground">Attendance</div>
+                                <div className="mt-1 font-mono font-semibold uppercase text-foreground">
+                                  {st.attendance_status}
+                                </div>
+                              </div>
+                              <div className="rounded-lg border border-border p-3">
+                                <div className="text-muted-foreground">Submission State</div>
+                                <div className="mt-1">
+                                  <StatusBadge
+                                    size="sm"
+                                    status={
+                                      st.submission_status === 'submitted'
+                                        ? 'submitted'
+                                        : st.submission_status === 'in_progress'
+                                          ? 'in_progress'
+                                          : st.submission_status === 'expired'
+                                            ? 'expired'
+                                            : 'pending'
+                                    }
+                                    label={st.submission_status.toUpperCase()}
+                                  />
+                                </div>
+                              </div>
+                              <div className="col-span-2 rounded-lg border border-border p-3">
+                                <div className="text-muted-foreground">Recorded Answers</div>
+                                <div className="mt-1 font-mono font-semibold text-foreground">
+                                  {st.answered_count} responses saved
+                                </div>
+                              </div>
+                            </div>
+                          </DialogContent>
+                        </Dialog>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           }
         />
@@ -220,22 +409,22 @@ export function InvigilatorPortalApp({
           element={
             <div className="space-y-5">
               <form
-                onSubmit={(e) => void handleFileIncident(e)}
-                className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3"
+                onSubmit={(e) => handleFileIncident(e)}
+                className="gp-card p-5 space-y-3"
               >
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <ShieldAlert className="h-4 w-4 text-amber-700" />
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <ShieldAlert className="h-4 w-4 text-amber-700 dark:text-amber-400" />
                   Report Suspicious Activity / Room Incident
                 </h2>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <select value={incForm.severity} onChange={(e) => setIncForm({ ...incForm, severity: e.target.value as any })} className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs">
+                  <select value={incForm.severity} onChange={(e) => setIncForm({ ...incForm, severity: e.target.value as any })} className="gp-input px-3 py-1.5 text-xs">
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
                     <option value="high">High</option>
                     <option value="critical">Critical</option>
                   </select>
-                  <input required placeholder="Category" value={incForm.category} onChange={(e) => setIncForm({ ...incForm, category: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <select value={incForm.student_id} onChange={(e) => setIncForm({ ...incForm, student_id: e.target.value })} className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs">
+                  <input required placeholder="Category" value={incForm.category} onChange={(e) => setIncForm({ ...incForm, category: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
+                  <select value={incForm.student_id} onChange={(e) => setIncForm({ ...incForm, student_id: e.target.value })} className="gp-input px-3 py-1.5 text-xs">
                     <option value="">Room-wide / No specific student</option>
                     {students.map((st) => (
                       <option key={st.student_id} value={st.student_id}>
@@ -244,21 +433,31 @@ export function InvigilatorPortalApp({
                     ))}
                   </select>
                 </div>
-                <input required placeholder="Incident summary title" value={incForm.title} onChange={(e) => setIncForm({ ...incForm, title: e.target.value })} className="w-full rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                <textarea required rows={3} placeholder="Detailed observation..." value={incForm.description} onChange={(e) => setIncForm({ ...incForm, description: e.target.value })} className="w-full rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                <button type="submit" className="rounded bg-[#0D1B2A] px-4 py-2 text-xs font-semibold text-white cursor-pointer">
+                <input required placeholder="Incident summary title" value={incForm.title} onChange={(e) => setIncForm({ ...incForm, title: e.target.value })} className="gp-input w-full px-3 py-1.5 text-xs" />
+                <textarea required rows={3} placeholder="Detailed observation..." value={incForm.description} onChange={(e) => setIncForm({ ...incForm, description: e.target.value })} className="gp-input w-full px-3 py-1.5 text-xs" />
+                <button type="submit" className="gp-btn-primary px-4 py-2 text-xs cursor-pointer">
                   Submit Incident Report
                 </button>
               </form>
 
               <div className="space-y-2">
                 {incidents.map((inc) => (
-                  <div key={inc.id} className="rounded-lg border border-[#E2E8F0] bg-white p-4 text-xs">
-                    <div className="flex items-center justify-between font-mono font-semibold">
+                  <div key={inc.id} className="gp-card p-4 text-xs">
+                    <div className="flex items-center justify-between font-mono font-semibold text-foreground">
                       <span>{inc.incident_code} · {inc.title}</span>
-                      <StatusBadge label={inc.severity.toUpperCase()} tone={inc.severity === 'critical' ? 'fail' : 'warn'} />
+                      <StatusBadge
+                        size="sm"
+                        status={
+                          inc.severity === 'critical' || inc.severity === 'high'
+                            ? 'failed'
+                            : inc.severity === 'medium'
+                              ? 'in_review'
+                              : 'pending'
+                        }
+                        label={inc.severity.toUpperCase()}
+                      />
                     </div>
-                    <p className="mt-1 text-slate-600">{inc.description}</p>
+                    <p className="mt-1 text-muted-foreground">{inc.description}</p>
                   </div>
                 ))}
               </div>
@@ -268,6 +467,34 @@ export function InvigilatorPortalApp({
 
         <Route path="profile" element={<AccountProfileView user={user} onUserUpdated={onRefreshUser} />} />
       </Routes>
+
+      <ConfirmActionDialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(open) => !open && setConfirmAction(null)}
+        title={
+          confirmAction?.kind === 'attendance'
+            ? `Mark ${confirmAction.candidateName} as ${confirmAction.status.toUpperCase()}?`
+            : 'Submit room incident report?'
+        }
+        description={
+          confirmAction?.kind === 'attendance'
+            ? confirmAction.status === 'flagged'
+              ? 'Flagging a candidate records a formal proctoring anomaly visible to Centre Operations and Security Audit.'
+              : 'Marking this candidate absent records non-attendance for the current session.'
+            : `This will escalate the ${incForm.severity.toUpperCase()} incident "${incForm.title}" to Centre & Platform Security.`
+        }
+        confirmLabel={confirmAction?.kind === 'attendance' ? `Confirm ${confirmAction.status}` : 'Submit Incident'}
+        tone={confirmAction?.kind === 'attendance' && confirmAction.status === 'flagged' ? 'destructive' : 'default'}
+        onConfirm={async () => {
+          if (!confirmAction) return;
+          if (confirmAction.kind === 'attendance') {
+            await invigilatorApi.markAttendance(confirmAction.assignmentId, confirmAction.status);
+            await loadAll();
+          } else if (confirmAction.kind === 'incident') {
+            await executeFileIncident();
+          }
+        }}
+      />
     </PortalShell>
   );
 }

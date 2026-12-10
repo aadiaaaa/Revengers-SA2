@@ -9,8 +9,17 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { HistogramChart, TopicDistributionChart } from '../components/Charts';
-import { StatusBadge } from '../components/StatusBadge';
+import {
+  AnimatedStatNumber,
+  HistogramChart,
+  TopicDistributionChart,
+} from '../components/Charts';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { StatsBento } from '@/components/ui/stats-bento';
+import {
+  CorbelPageHeader,
+  CorbelSegmentedControl,
+} from '@/components/ui/corbel-kit';
 import type { DashboardOverview } from '../types/api';
 
 interface OverviewPageProps {
@@ -23,6 +32,7 @@ interface OverviewPageProps {
 export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPageProps) {
   const [seeding, setSeeding] = useState(false);
   const [seedError, setSeedError] = useState<string | null>(null);
+  const [histogramView, setHistogramView] = useState<'both' | 'usage' | 'overlap'>('both');
 
   const handleSeed = async (reset = false) => {
     setSeeding(true);
@@ -40,29 +50,29 @@ export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPa
   if (loading && !overview) {
     return (
       <div className="space-y-6">
-        <div className="h-8 w-64 animate-pulse rounded bg-slate-200" />
+        <div className="h-8 w-64 animate-pulse rounded bg-muted" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 animate-pulse rounded-lg border border-slate-200 bg-white" />
+            <div key={i} className="h-28 animate-pulse rounded-xl border border-border bg-card" />
           ))}
         </div>
-        <div className="h-80 animate-pulse rounded-lg border border-slate-200 bg-white" />
+        <div className="h-80 animate-pulse rounded-xl border border-border bg-card" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-sm text-red-900">
+      <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-6 text-sm text-destructive">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="font-semibold">Unable to load Paper Factory overview</h2>
-            <p className="mt-1 text-red-700">{error}</p>
+            <p className="mt-1 text-destructive">{error}</p>
           </div>
           <button
             type="button"
             onClick={() => void onRefresh()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-800 hover:bg-red-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/35 bg-card px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 cursor-pointer"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Retry
@@ -80,49 +90,46 @@ export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPa
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Paper Factory Control Overview
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Real-time question bank inventory, hard-constraint readiness, and centre-paper production ledger.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => void onRefresh()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </button>
-          <Link
-            to="/admin/factory"
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#0D1B2A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#192D45]"
-          >
-            <Play className="h-3.5 w-3.5" />
-            Open Paper Factory
-          </Link>
-        </div>
-      </div>
+      <CorbelPageHeader
+        eyebrow="Command & Inventory"
+        title="Paper Factory Control Overview"
+        description="Real-time question bank inventory, hard-constraint readiness, and centre-paper production ledger."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => void onRefresh()}
+              className="gp-btn-secondary px-3 py-2 text-xs cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </button>
+            <Link
+              to="/admin/factory"
+              className="gp-btn-primary px-3.5 py-2 text-xs"
+            >
+              <Play className="h-3.5 w-3.5" />
+              Open Paper Factory
+            </Link>
+          </>
+        }
+      />
 
       {seedError && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {seedError}
         </div>
       )}
 
       {isEmptyBank && (
-        <section className="rounded-lg border border-blue-200 bg-white p-6">
+        <section className="rounded-xl border border-border bg-card p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div className="max-w-2xl">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <Database className="h-4 w-4 text-blue-700" aria-hidden="true" />
+              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Database className="h-4 w-4 text-[var(--chart-2)]" aria-hidden="true" />
                 Initialize the 3,000-Question Benchmark Bank
               </div>
-              <p className="mt-1.5 text-sm text-slate-600">
+              <p className="mt-1.5 text-sm text-muted-foreground">
                 PostgreSQL schema is active and empty. Load the canonical Ghost Paper 2.0 dataset
                 (3,000 questions, 10 topics, 40 setters at 75 items each, 500 examination centres,
                 and the 90-mark exam blueprint) or import custom CSV/JSON batches under Question Bank.
@@ -132,7 +139,7 @@ export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPa
               type="button"
               disabled={seeding}
               onClick={() => void handleSeed(false)}
-              className="inline-flex shrink-0 items-center gap-2 rounded-md bg-blue-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-60 cursor-pointer"
+              className="gp-btn-primary shrink-0 px-4 py-2.5 text-sm cursor-pointer"
             >
               <Database className="h-4 w-4" />
               {seeding ? 'Loading 3,000 Questions...' : 'Load Benchmark Bank (3,000 Q)'}
@@ -141,101 +148,29 @@ export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPa
         </section>
       )}
 
-      {/* 4-Column KPI Ledger */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Key Bank Metrics">
-        <div className="rounded-lg border border-[#E2E8F0] bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Active Question Bank</div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-              {bank_totals.active_questions.toLocaleString()}
-            </span>
-            <span className="font-mono text-xs text-slate-500 tabular-nums">
-              / {bank_totals.total_questions.toLocaleString()} total
-            </span>
-          </div>
-          <div className="mt-3 flex items-center gap-3 border-t border-slate-100 pt-2.5 font-mono text-[11px] text-slate-600 tabular-nums">
-            <span>{difficulty_distribution.easy} Easy</span>
-            <span>·</span>
-            <span>{difficulty_distribution.medium} Med</span>
-            <span>·</span>
-            <span>{difficulty_distribution.hard} Hard</span>
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-[#E2E8F0] bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Topics &amp; Authoring Setters</div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-              {bank_totals.active_topics} Topics
-            </span>
-            <span className="font-mono text-sm font-medium text-slate-700 tabular-nums">
-              {bank_totals.active_setters} Setters
-            </span>
-          </div>
-          <div className="mt-3 border-t border-slate-100 pt-2.5 text-xs text-slate-600 tabular-nums">
-            {active_exam
-              ? `${active_exam.questions_per_topic}/topic · max ${active_exam.max_per_setter}/setter`
-              : 'No exam blueprint active'}
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-[#E2E8F0] bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Examination Centres</div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-              {bank_totals.active_centres.toLocaleString()}
-            </span>
-            <span className="font-mono text-xs text-slate-500 tabular-nums">
-              {bank_totals.active_papers.toLocaleString()} papers built
-            </span>
-          </div>
-          <div className="mt-3 border-t border-slate-100 pt-2.5 text-xs text-slate-600 tabular-nums">
-            {active_exam
-              ? `Target ${active_exam.target_centres} centres · ${active_exam.total_marks} marks`
-              : 'Awaiting blueprint'}
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-[#E2E8F0] bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Latest Factory Run</div>
-          <div className="mt-2 flex items-center justify-between">
-            <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-              {latest_job ? `${latest_job.generated_papers}/${latest_job.requested_papers}` : '—'}
-            </span>
-            {latest_job ? (
-              <StatusBadge
-                label={latest_job.status}
-                tone={
-                  latest_job.status === 'completed'
-                    ? 'pass'
-                    : latest_job.status === 'failed'
-                      ? 'fail'
-                      : 'info'
-                }
-              />
-            ) : (
-              <StatusBadge label="No Runs" tone="neutral" />
-            )}
-          </div>
-          <div className="mt-3 border-t border-slate-100 pt-2.5 font-mono text-[11px] text-slate-600 tabular-nums">
-            {latest_job?.overlap_metrics?.mean_overlap !== undefined
-              ? `Mean overlap ${latest_job.overlap_metrics.mean_overlap}/90 · Max ${latest_job.overlap_metrics.max_overlap}`
-              : 'Run Paper Factory to measure overlap'}
-          </div>
-        </div>
-      </section>
+      {/* Asymmetric Stats Bento Overview */}
+      <StatsBento
+        bankTotals={bank_totals}
+        difficultyDistribution={difficulty_distribution}
+        activeExam={active_exam}
+        latestJob={latest_job}
+      />
 
       {/* Main Analytics Split */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <section className="rounded-lg border border-[#E2E8F0] bg-white p-5 lg:col-span-7">
-          <div className="mb-4 flex items-center justify-between">
+        <section className="gp-card p-5 sm:p-6 lg:col-span-7">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">Topic Inventory &amp; Difficulty Mix</h2>
-              <p className="text-xs text-slate-500">Active question capacity across syllabus topics</p>
+              <h2 className="text-base font-semibold tracking-tight text-foreground">
+                Topic-wise Difficulty Distribution
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Active question supply across syllabus topics
+              </p>
             </div>
             <Link
               to="/admin/topics"
-              className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-900"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[var(--chart-2)] transition-colors hover:bg-accent"
             >
               Manage topics
               <ArrowRight className="h-3.5 w-3.5" />
@@ -244,59 +179,60 @@ export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPa
           <TopicDistributionChart data={topic_stats} />
         </section>
 
-        <section className="rounded-lg border border-[#E2E8F0] bg-white p-5 lg:col-span-5">
+        <section className="gp-card p-5 lg:col-span-5">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">Pre-Flight Constraint Check</h2>
-              <p className="text-xs text-slate-500">
+              <h2 className="text-base font-semibold text-foreground">Pre-Flight Constraint Check</h2>
+              <p className="text-xs text-muted-foreground">
                 {active_exam ? `Blueprint: ${active_exam.code}` : 'No exam selected'}
               </p>
             </div>
             {validation_snapshot && (
               <StatusBadge
+                size="sm"
+                status={validation_snapshot.is_valid ? 'success' : 'failed'}
                 label={validation_snapshot.is_valid ? 'Valid' : 'Blocked'}
-                tone={validation_snapshot.is_valid ? 'pass' : 'fail'}
               />
             )}
           </div>
 
           {validation_snapshot ? (
             <div className="space-y-4">
-              <dl className="grid grid-cols-2 gap-3 rounded-md border border-slate-100 bg-slate-50/70 p-3 text-xs">
+              <dl className="grid grid-cols-2 gap-3 rounded-lg border border-border/70 bg-muted/60 p-3 text-xs">
                 <div>
-                  <dt className="text-slate-500">Eligible Questions</dt>
-                  <dd className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                  <dt className="text-muted-foreground">Eligible Questions</dt>
+                  <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
                     {validation_snapshot.summary.eligible_questions.toLocaleString()}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Setter Cap Capacity</dt>
-                  <dd className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                  <dt className="text-muted-foreground">Setter Cap Capacity</dt>
+                  <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
                     {validation_snapshot.summary.setter_effective_capacity} /{' '}
                     {active_exam?.total_questions ?? 90}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Active Centres</dt>
-                  <dd className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                  <dt className="text-muted-foreground">Active Centres</dt>
+                  <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
                     {validation_snapshot.summary.active_centres} /{' '}
                     {validation_snapshot.summary.requested_papers}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Active Topics</dt>
-                  <dd className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                  <dt className="text-muted-foreground">Active Topics</dt>
+                  <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
                     {validation_snapshot.summary.active_topics}
                   </dd>
                 </div>
               </dl>
 
               {validation_snapshot.issues.length === 0 ? (
-                <div className="flex items-start gap-2.5 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                <div className="flex items-start gap-2.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
                   <div>
                     <div className="font-medium">All hard &amp; soft constraints satisfied</div>
-                    <p className="mt-0.5 text-emerald-800">
+                    <p className="mt-0.5 text-emerald-700 dark:text-emerald-300">
                       Question bank satisfies topic quotas, setter caps, difficulty targets, and centre capacity.
                     </p>
                   </div>
@@ -306,10 +242,10 @@ export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPa
                   {validation_snapshot.issues.map((issue) => (
                     <li
                       key={issue.code + issue.message}
-                      className={`flex items-start gap-2 rounded-md border p-2.5 text-xs ${
+                      className={`flex items-start gap-2 rounded-lg border p-2.5 text-xs ${
                         issue.severity === 'error'
-                          ? 'border-red-200 bg-red-50 text-red-900'
-                          : 'border-amber-200 bg-amber-50 text-amber-900'
+                          ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                          : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
                       }`}
                     >
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -323,71 +259,147 @@ export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPa
               )}
             </div>
           ) : (
-            <p className="text-sm text-slate-500">Create an exam configuration to run validation.</p>
+            <p className="text-sm text-muted-foreground">Create an exam configuration to run validation.</p>
           )}
         </section>
       </div>
 
       {/* Latest Run Overlap & Usage Histograms (if a completed job exists) */}
       {latest_job && latest_job.status === 'completed' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <section className="rounded-lg border border-[#E2E8F0] bg-white p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">Global Question Usage Balance</h2>
-                <p className="text-xs text-slate-500 tabular-nums">
-                  Mean {latest_job.usage_metrics.mean_usage} uses · Range{' '}
-                  {latest_job.usage_metrics.min_usage}–{latest_job.usage_metrics.max_usage} · Unused{' '}
-                  {latest_job.usage_metrics.unused_count}
-                </p>
-              </div>
-              <Link
-                to="/admin/factory"
-                className="text-xs font-medium text-blue-700 hover:text-blue-900"
-              >
-                Full report
-              </Link>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">Latest Generation Diagnostics</h2>
+              <p className="text-xs text-muted-foreground">Distribution of question exposure and pairwise paper similarity</p>
             </div>
-            <HistogramChart
-              bins={(latest_job.usage_metrics.histogram ?? []).map((b) => ({
-                label: String(b.usage_count),
-                count: b.question_count,
-              }))}
-              xLabel="Usage count"
-              yLabel="Questions"
-              barColor="#047857"
-              ariaLabel="Global question usage distribution histogram"
+            <CorbelSegmentedControl
+              ariaLabel="Select diagnostic chart view"
+              size="sm"
+              value={histogramView}
+              onChange={setHistogramView}
+              items={[
+                { id: 'both', label: 'Both Charts' },
+                { id: 'usage', label: 'Question Usage' },
+                { id: 'overlap', label: 'Pairwise Overlap' },
+              ]}
             />
-          </section>
+          </div>
 
-          <section className="rounded-lg border border-[#E2E8F0] bg-white p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">Pairwise Paper Overlap</h2>
-                <p className="text-xs text-slate-500 tabular-nums">
-                  {latest_job.overlap_metrics.total_pairs?.toLocaleString()} pairs · Mean{' '}
-                  {latest_job.overlap_metrics.mean_overlap} ({latest_job.overlap_metrics.mean_overlap_pct}%) · Max{' '}
-                  {latest_job.overlap_metrics.max_overlap}
-                </p>
-              </div>
-              <Link
-                to="/admin/papers"
-                className="text-xs font-medium text-blue-700 hover:text-blue-900"
-              >
-                Explore papers
-              </Link>
-            </div>
-            <HistogramChart
-              bins={(latest_job.overlap_metrics.histogram ?? []).map((b) => ({
-                label: String(b.shared_questions),
-                count: b.pair_count,
-              }))}
-              xLabel="Shared questions"
-              yLabel="Paper pairs"
-              barColor="#1D4ED8"
-              ariaLabel="Pairwise paper overlap distribution histogram"
-            />
-          </section>
+          <div
+            className={`grid grid-cols-1 gap-6 ${
+              histogramView === 'both' ? 'lg:grid-cols-2' : ''
+            }`}
+          >
+            {histogramView !== 'overlap' && (
+              <section className="gp-card p-5 sm:p-6">
+                <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-3.5">
+                  <div>
+                    <h3 className="text-base font-semibold tracking-tight text-foreground">
+                      Global Question Usage Balance
+                    </h3>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground tabular-nums">
+                      <span>
+                        Mean{' '}
+                        <strong className="font-semibold text-foreground">
+                          <AnimatedStatNumber value={latest_job.usage_metrics.mean_usage} />
+                        </strong>{' '}
+                        uses
+                      </span>
+                      <span className="text-border">·</span>
+                      <span>
+                        Range{' '}
+                        <strong className="font-semibold text-foreground">
+                          <AnimatedStatNumber value={latest_job.usage_metrics.min_usage} decimals={0} />–
+                          <AnimatedStatNumber value={latest_job.usage_metrics.max_usage} decimals={0} />
+                        </strong>
+                      </span>
+                      <span className="text-border">·</span>
+                      <span>
+                        Unused{' '}
+                        <strong className="font-semibold text-foreground">
+                          <AnimatedStatNumber value={latest_job.usage_metrics.unused_count} decimals={0} />
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                  <Link
+                    to="/admin/factory"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#0D9488] transition-colors hover:bg-accent"
+                  >
+                    Full report
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+                <HistogramChart
+                  bins={(latest_job.usage_metrics.histogram ?? []).map((b) => ({
+                    label: String(b.usage_count),
+                    count: b.question_count,
+                  }))}
+                  xLabel="Usage count"
+                  yLabel="Questions"
+                  tone="emerald"
+                  ariaLabel="Global question usage distribution histogram"
+                />
+              </section>
+            )}
+
+            {histogramView !== 'usage' && (
+              <section className="gp-card p-5 sm:p-6">
+                <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-3.5">
+                  <div>
+                    <h3 className="text-base font-semibold tracking-tight text-foreground">
+                      Pairwise Paper Overlap
+                    </h3>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground tabular-nums">
+                      <span>
+                        <strong className="font-semibold text-foreground">
+                          <AnimatedStatNumber value={latest_job.overlap_metrics.total_pairs} decimals={0} />
+                        </strong>{' '}
+                        pairs
+                      </span>
+                      <span className="text-border">·</span>
+                      <span>
+                        Mean{' '}
+                        <strong className="font-semibold text-foreground">
+                          <AnimatedStatNumber value={latest_job.overlap_metrics.mean_overlap} />
+                        </strong>{' '}
+                        (
+                        <AnimatedStatNumber
+                          value={latest_job.overlap_metrics.mean_overlap_pct}
+                          suffix="%"
+                        />
+                        )
+                      </span>
+                      <span className="text-border">·</span>
+                      <span>
+                        Max{' '}
+                        <strong className="font-semibold text-foreground">
+                          <AnimatedStatNumber value={latest_job.overlap_metrics.max_overlap} decimals={0} />
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                  <Link
+                    to="/admin/papers"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#7C3AED] transition-colors hover:bg-accent"
+                  >
+                    Explore papers
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+                <HistogramChart
+                  bins={(latest_job.overlap_metrics.histogram ?? []).map((b) => ({
+                    label: String(b.shared_questions),
+                    count: b.pair_count,
+                  }))}
+                  xLabel="Shared questions"
+                  yLabel="Paper pairs"
+                  tone="violet"
+                  ariaLabel="Pairwise paper overlap distribution histogram"
+                />
+              </section>
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -182,7 +182,7 @@ with TestClient(app) as client:
 
     exams = client.get('/api/exams', headers=headers).json()
     exam_id = exams[0]['id']
-    gen = client.post('/api/factory/generate', headers=headers, json={{'exam_id': exam_id, 'seed': 202601, 'run_async': False}})
+    gen = client.post('/api/factory/generate', headers=headers, json={{'exam_id': exam_id, 'seed': 202601, 'run_async': False, 'auto_integrate': False}})
     assert gen.status_code == 201, gen.text
     job_id = gen.json()['id']
     assert gen.json()['generated_papers'] == 500

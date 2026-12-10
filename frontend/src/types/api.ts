@@ -221,8 +221,20 @@ export interface GenerationJob {
     }>;
   };
   error_message: string | null;
+  propagation_status?: 'pending' | 'processing' | 'completed' | 'failed' | null;
+  propagation_error?: string | null;
+  merkle_registry_id?: number | null;
+  merkle_root?: string | null;
+  release_request_id?: number | null;
   created_at: string;
 }
+
+export type PaperLifecycleStatus =
+  | 'GENERATED'
+  | 'MERKLE_REGISTERED'
+  | 'AWAITING_AUTHORIZATION'
+  | 'AUTHORIZED'
+  | 'RELEASED';
 
 export interface PaperSummary {
   id: number;
@@ -245,6 +257,16 @@ export interface PaperSummary {
   max_overlap_with_other: number;
   mean_overlap_with_other: number;
   is_valid: boolean;
+  bank_version?: string;
+  lifecycle_status?: PaperLifecycleStatus;
+  creator_username?: string;
+  merkle_registry_id?: number | null;
+  merkle_leaf_hash?: string | null;
+  merkle_root?: string | null;
+  merkle_registered_at?: string | null;
+  release_request_id?: number | null;
+  authorized_at?: string | null;
+  released_at?: string | null;
   created_at: string;
 }
 
@@ -732,4 +754,23 @@ export interface ReleaseEvent {
   outcome: string;
   details: Record<string, unknown>;
   created_at: string;
+}
+
+export interface PaperLifecycleSummary {
+  exam_id: number;
+  exam_code: string;
+  active_job_id: number | null;
+  total_papers: number;
+  lifecycle_counts: Record<string, number>;
+  merkle_registered_count: number;
+  awaiting_authorization_count: number;
+  authorized_count: number;
+  released_count: number;
+  latest_registry_id: number | null;
+  latest_registry_version: number | null;
+  latest_merkle_root: string | null;
+  latest_release_request_id: number | null;
+  latest_release_status: string | null;
+  outbox_status: string | null;
+  outbox_error: string | null;
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import {
   authApi,
@@ -27,6 +28,7 @@ import { SettersPage } from './pages/SettersPage';
 import { StudentPortalApp } from './pages/student/StudentPortalApp';
 import { TopicsPage } from './pages/TopicsPage';
 import { TrusteePortalApp } from './pages/trustee/TrusteePortalApp';
+import { ThemeProvider } from './components/ui/theme-toggle';
 import type { DashboardOverview, DatabaseHealthState } from './types/api';
 import type { AuthSessionState } from './types/rbac';
 
@@ -286,9 +288,13 @@ function AppRoutes() {
 
 export function App() {
   return (
-    <BrowserRouter>
-      <AppRoutes />
-    </BrowserRouter>
+    <ThemeProvider>
+      <MotionConfig reducedMotion="user">
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </MotionConfig>
+    </ThemeProvider>
   );
 }
 

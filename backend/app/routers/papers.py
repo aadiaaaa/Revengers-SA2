@@ -72,6 +72,16 @@ def _to_paper_summary(p: Paper, c: Centre) -> PaperSummaryOut:
         max_overlap_with_other=p.max_overlap_with_other,
         mean_overlap_with_other=p.mean_overlap_with_other,
         is_valid=p.is_valid,
+        bank_version=p.bank_version,
+        lifecycle_status=p.lifecycle_status,
+        creator_username=p.creator_username,
+        merkle_registry_id=p.merkle_registry_id,
+        merkle_leaf_hash=p.merkle_leaf_hash,
+        merkle_root=p.merkle_root,
+        merkle_registered_at=p.merkle_registered_at,
+        release_request_id=p.release_request_id,
+        authorized_at=p.authorized_at,
+        released_at=p.released_at,
         created_at=p.created_at,
     )
 
@@ -82,6 +92,7 @@ def list_papers(
     job_id: int | None = Query(default=None),
     search: str | None = Query(default=None),
     region: str | None = Query(default=None),
+    lifecycle_status: str | None = Query(default=None),
     sort_by: str = Query(default="centre_code"),
     sort_dir: str = Query(default="asc"),
     page: int = Query(default=1, ge=1),
@@ -106,6 +117,8 @@ def list_papers(
     filters = []
     if region:
         filters.append(Centre.region == region)
+    if lifecycle_status:
+        filters.append(Paper.lifecycle_status == lifecycle_status)
     if search:
         term = f"%{search.strip()}%"
         filters.append(

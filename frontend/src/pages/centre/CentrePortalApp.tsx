@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -13,10 +13,30 @@ import {
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { centreApi } from '../../api/authClient';
 import { AccountProfileView } from '../../components/AccountProfileView';
+import { ConfirmActionDialog } from '../../components/ConfirmActionDialog';
 import { PortalShell } from '../../components/PortalShell';
-import { StatusBadge } from '../../components/StatusBadge';
+import type { NotificationMenuItem } from '@/components/ui/notifications-menu';
+import { StatusBadge, mapStatusVariant } from '@/components/ui/status-badge';
+import { CorbelMetricCard, CorbelPageHeader } from '@/components/ui/corbel-kit';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import type { DatabaseHealthState } from '../../types/api';
-import type { AuthenticatedUser, CentreOverview } from '../../types/rbac';
+import type { AuthenticatedUser, CentreOverview, CentrePaperFeedItem } from '../../types/rbac';
 
 interface CentrePortalAppProps {
   user: AuthenticatedUser;
@@ -49,9 +69,15 @@ export function CentrePortalApp({
   const [sessions, setSessions] = useState<any[]>([]);
   const [devices, setDevices] = useState<any[]>([]);
   const [packages, setPackages] = useState<any[]>([]);
+  const [assignedPapers, setAssignedPapers] = useState<CentrePaperFeedItem[]>([]);
   const [incidents, setIncidents] = useState<any[]>([]);
   const [audit, setAudit] = useState<any[]>([]);
   const [msg, setMsg] = useState<{ tone: 'pass' | 'fail'; text: string } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: 'toggle_invigilator'; id: number; code: string; fullName: string; isActive: boolean }
+    | { kind: 'resolve_incident'; id: number; incidentCode: string; title: string }
+    | null
+  >(null);
 
   // Quick forms
   const [invForm, setInvForm] = useState({ username: '', email: '', full_name: '', password: '', assigned_room: 'HALL-A' });
@@ -61,7 +87,7 @@ export function CentrePortalApp({
   const [devForm, setDevForm] = useState({ device_code: '', device_type: 'proctor_terminal', hostname: '', ip_address: '10.10.1.50' });
 
   const loadAll = useCallback(async () => {
-    const [ov, inv, st, ex, se, dv, pk, inc, au] = await Promise.all([
+    const [ov, inv, st, ex, se, dv, pk, cp, inc, au] = await Promise.all([
       centreApi.getOverview(),
       centreApi.listInvigilators(),
       centreApi.listStudents(),
@@ -69,6 +95,7 @@ export function CentrePortalApp({
       centreApi.listSessions(),
       centreApi.listDevices(),
       centreApi.listPackages(),
+      centreApi.listPapers(),
       centreApi.listIncidents(),
       centreApi.listAudit(),
     ]);
@@ -79,6 +106,7 @@ export function CentrePortalApp({
     setSessions(se);
     setDevices(dv);
     setPackages(pk);
+    setAssignedPapers(cp);
     setIncidents(inc);
     setAudit(au);
     if (!sessForm.exam_id && ex.length > 0) setSessForm((p) => ({ ...p, exam_id: String(ex[0].id) }));
@@ -104,6 +132,33 @@ export function CentrePortalApp({
     }
   }
 
+  const centreNotifications = useMemo<NotificationMenuItem[]>(
+    () =>
+      incidents.map((inc) => ({
+        id: inc.id,
+        category: 'incident' as const,
+        user: {
+          name: inc.incident_code,
+          fallback: 'IN',
+        },
+        action: inc.title,
+        target: inc.status?.toUpperCase(),
+        content: inc.description,
+        timestamp: inc.created_at
+          ? new Date(inc.created_at).toLocaleString()
+          : 'Recent',
+        isRead: inc.status === 'resolved',
+        severity:
+          inc.severity === 'critical' ||
+          inc.severity === 'high' ||
+          inc.severity === 'medium' ||
+          inc.severity === 'low'
+            ? inc.severity
+            : 'info',
+      })),
+    [incidents],
+  );
+
   return (
     <PortalShell
       portalTitle="Centre Operations"
@@ -113,14 +168,15 @@ export function CentrePortalApp({
       user={user}
       dbState={dbState}
       notificationsCount={overview?.metrics.open_incidents ?? 0}
+      notifications={centreNotifications}
       onLogout={onLogout}
     >
       {msg && (
         <div
-          className={`mb-4 rounded border px-4 py-2.5 text-xs font-medium ${
+          className={`mb-4 rounded-lg border px-4 py-2.5 text-xs font-medium ${
             msg.tone === 'pass'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-              : 'border-red-200 bg-red-50 text-red-800'
+              ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+              : 'border-destructive/30 bg-destructive/10 text-destructive'
           }`}
         >
           {msg.text}
@@ -134,18 +190,19 @@ export function CentrePortalApp({
           element={
             overview && (
               <div className="space-y-6">
-                <div>
-                  <h1 className="text-2xl font-semibold text-slate-900">
-                    {overview.centre.code} · {overview.centre.name}
-                  </h1>
-                  <p className="text-sm text-slate-600">
-                    {overview.centre.city}, {overview.centre.region} · Mode:{' '}
-                    <span className="font-mono font-semibold uppercase">
-                      {overview.centre.connectivity_mode}
-                    </span>{' '}
-                    · Capacity {overview.centre.capacity}
-                  </p>
-                </div>
+                <CorbelPageHeader
+                  eyebrow="Examination Centre Custody"
+                  title={`${overview.centre.code} · ${overview.centre.name}`}
+                  description={
+                    <>
+                      {overview.centre.city}, {overview.centre.region} · Mode:{' '}
+                      <span className="font-mono font-semibold uppercase text-foreground">
+                        {overview.centre.connectivity_mode}
+                      </span>{' '}
+                      · Capacity {overview.centre.capacity}
+                    </>
+                  }
+                />
 
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
                   {[
@@ -155,17 +212,27 @@ export function CentrePortalApp({
                     ['Devices', overview.metrics.devices],
                     ['Packages Ready', `${overview.metrics.packages_verified}/${overview.metrics.packages}`],
                     ['Open Incidents', overview.metrics.open_incidents],
-                  ].map(([k, v]) => (
-                    <div key={String(k)} className="rounded-lg border border-[#E2E8F0] bg-white p-4">
-                      <div className="text-xs text-slate-500">{k}</div>
-                      <div className="mt-1 font-mono text-xl font-semibold text-slate-900">{v}</div>
-                    </div>
+                  ].map(([k, v], idx) => (
+                    <CorbelMetricCard
+                      key={String(k)}
+                      surface={idx === 4 ? 'accent' : 'default'}
+                      label={String(k)}
+                      value={v}
+                    />
                   ))}
                 </div>
 
-                <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 text-xs space-y-2">
-                  <div className="font-semibold text-slate-900">Release & Package Status</div>
-                  <div className="font-mono text-slate-700">
+                <div className="gp-card p-5 text-xs space-y-2">
+                  <div className="font-semibold text-foreground">Assigned Paper &amp; Release Custody Status</div>
+                  <div className="font-mono text-muted-foreground">
+                    Latest Paper: {overview.latest_paper?.paper_code ?? 'None'} · Lifecycle:{' '}
+                    <strong className="text-foreground">{overview.latest_paper?.lifecycle_status ?? 'UNASSIGNED'}</strong> · Bank:{' '}
+                    {overview.latest_paper?.bank_version ?? '—'}
+                    {overview.latest_paper?.merkle_leaf_hash
+                      ? ` · Merkle Leaf ${overview.latest_paper.merkle_leaf_hash.slice(0, 12)}…`
+                      : ''}
+                  </div>
+                  <div className="font-mono text-muted-foreground">
                     Latest Request: {overview.release_status.latest_request_code ?? 'None'} (
                     {overview.release_status.latest_request_status}) · Offline Pre-Staged:{' '}
                     {overview.release_status.offline_prestaged ? 'YES' : 'NO'} · Unlocked:{' '}
@@ -193,58 +260,66 @@ export function CentrePortalApp({
                     })
                     .catch((err) => setMsg({ tone: 'fail', text: err.message }));
                 }}
-                className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3"
+                className="gp-card p-5 space-y-3"
               >
-                <h2 className="text-sm font-semibold text-slate-900">Provision Centre Invigilator</h2>
+                <h2 className="text-sm font-semibold text-foreground">Provision Centre Invigilator</h2>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
-                  <input required placeholder="Username" value={invForm.username} onChange={(e) => setInvForm({ ...invForm, username: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <input required type="email" placeholder="Email" value={invForm.email} onChange={(e) => setInvForm({ ...invForm, email: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <input required placeholder="Full Name" value={invForm.full_name} onChange={(e) => setInvForm({ ...invForm, full_name: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <input required type="password" placeholder="Password (8+)" value={invForm.password} onChange={(e) => setInvForm({ ...invForm, password: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <input placeholder="Room (e.g. HALL-A)" value={invForm.assigned_room} onChange={(e) => setInvForm({ ...invForm, assigned_room: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
+                  <input required placeholder="Username" value={invForm.username} onChange={(e) => setInvForm({ ...invForm, username: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
+                  <input required type="email" placeholder="Email" value={invForm.email} onChange={(e) => setInvForm({ ...invForm, email: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
+                  <input required placeholder="Full Name" value={invForm.full_name} onChange={(e) => setInvForm({ ...invForm, full_name: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
+                  <input required type="password" placeholder="Password (8+)" value={invForm.password} onChange={(e) => setInvForm({ ...invForm, password: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
+                  <input placeholder="Room (e.g. HALL-A)" value={invForm.assigned_room} onChange={(e) => setInvForm({ ...invForm, assigned_room: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
                 </div>
-                <button type="submit" className="rounded bg-[#0D1B2A] px-4 py-1.5 text-xs font-semibold text-white cursor-pointer">
+                <button type="submit" className="gp-btn-primary px-4 py-1.5 text-xs cursor-pointer">
                   Add Invigilator
                 </button>
               </form>
 
-              <div className="rounded-lg border border-[#E2E8F0] bg-white overflow-hidden">
-                <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-600">
-                    <tr>
-                      <th className="px-4 py-2.5">Code</th>
-                      <th className="px-4 py-2.5">Name / Username</th>
-                      <th className="px-4 py-2.5">Room</th>
-                      <th className="px-4 py-2.5">Status</th>
-                      <th className="px-4 py-2.5">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
+              <div className="gp-card overflow-hidden">
+                <Table containerClassName="max-h-[480px] overflow-y-auto" className="text-xs">
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead>Code</TableHead>
+                      <TableHead>Name / Username</TableHead>
+                      <TableHead>Room</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {invigilators.map((i) => (
-                      <tr key={i.id}>
-                        <td className="px-4 py-2 font-mono">{i.code}</td>
-                        <td className="px-4 py-2">{i.full_name} (@{i.username})</td>
-                        <td className="px-4 py-2 font-mono">{i.assigned_room}</td>
-                        <td className="px-4 py-2">
-                          <StatusBadge label={i.user_status.toUpperCase()} tone={i.is_active ? 'pass' : 'fail'} />
-                        </td>
-                        <td className="px-4 py-2">
-                          <button
-                            type="button"
+                      <TableRow key={i.id}>
+                        <TableCell className="font-mono text-foreground">{i.code}</TableCell>
+                        <TableCell className="text-foreground">{i.full_name} (@{i.username})</TableCell>
+                        <TableCell className="font-mono text-muted-foreground">{i.assigned_room}</TableCell>
+                        <TableCell>
+                          <StatusBadge
+                            size="sm"
+                            status={i.is_active ? 'success' : 'failed'}
+                            label={i.user_status.toUpperCase()}
+                          />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
                             onClick={() =>
-                              void centreApi
-                                .toggleInvigilator(i.id, i.is_active ? 'suspend' : 'activate')
-                                .then(loadAll)
+                              setConfirmAction({
+                                kind: 'toggle_invigilator',
+                                id: i.id,
+                                code: i.code,
+                                fullName: i.full_name,
+                                isActive: i.is_active,
+                              })
                             }
-                            className="rounded border border-slate-300 px-2 py-1 text-[11px] cursor-pointer"
                           >
                             {i.is_active ? 'Suspend' : 'Activate'}
-                          </button>
-                        </td>
-                      </tr>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             </div>
           }
@@ -266,45 +341,83 @@ export function CentrePortalApp({
                     })
                     .catch((err) => setMsg({ tone: 'fail', text: err.message }));
                 }}
-                className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3"
+                className="gp-card p-5 space-y-3"
               >
-                <h2 className="text-sm font-semibold text-slate-900">Register Centre Candidate / Student</h2>
+                <h2 className="text-sm font-semibold text-foreground">Register Centre Candidate / Student</h2>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-                  <input required placeholder="Username" value={stuForm.username} onChange={(e) => setStuForm({ ...stuForm, username: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <input required type="email" placeholder="Email" value={stuForm.email} onChange={(e) => setStuForm({ ...stuForm, email: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <input required placeholder="Full Name" value={stuForm.full_name} onChange={(e) => setStuForm({ ...stuForm, full_name: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <input required type="password" placeholder="Password (8+)" value={stuForm.password} onChange={(e) => setStuForm({ ...stuForm, password: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
+                  <input required placeholder="Username" value={stuForm.username} onChange={(e) => setStuForm({ ...stuForm, username: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
+                  <input required type="email" placeholder="Email" value={stuForm.email} onChange={(e) => setStuForm({ ...stuForm, email: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
+                  <input required placeholder="Full Name" value={stuForm.full_name} onChange={(e) => setStuForm({ ...stuForm, full_name: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
+                  <input required type="password" placeholder="Password (8+)" value={stuForm.password} onChange={(e) => setStuForm({ ...stuForm, password: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
                 </div>
-                <button type="submit" className="rounded bg-[#0D1B2A] px-4 py-1.5 text-xs font-semibold text-white cursor-pointer">
+                <button type="submit" className="gp-btn-primary px-4 py-1.5 text-xs cursor-pointer">
                   Register Candidate
                 </button>
               </form>
 
-              <div className="rounded-lg border border-[#E2E8F0] bg-white overflow-hidden">
-                <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-600">
-                    <tr>
-                      <th className="px-4 py-2.5">Candidate Code</th>
-                      <th className="px-4 py-2.5">Roll No</th>
-                      <th className="px-4 py-2.5">Full Name</th>
-                      <th className="px-4 py-2.5">Username</th>
-                      <th className="px-4 py-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
+              <div className="gp-card overflow-hidden">
+                <Table containerClassName="max-h-[480px] overflow-y-auto" className="text-xs">
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead>Candidate Code</TableHead>
+                      <TableHead>Roll No</TableHead>
+                      <TableHead>Full Name</TableHead>
+                      <TableHead>Username</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Details</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {students.map((st) => (
-                      <tr key={st.id}>
-                        <td className="px-4 py-2 font-mono">{st.candidate_code}</td>
-                        <td className="px-4 py-2 font-mono">{st.roll_number}</td>
-                        <td className="px-4 py-2">{st.full_name}</td>
-                        <td className="px-4 py-2 font-mono">@{st.username}</td>
-                        <td className="px-4 py-2">
-                          <StatusBadge label={st.user_status.toUpperCase()} tone={st.is_active ? 'pass' : 'fail'} />
-                        </td>
-                      </tr>
+                      <TableRow key={st.id}>
+                        <TableCell className="font-mono text-foreground">{st.candidate_code}</TableCell>
+                        <TableCell className="font-mono text-muted-foreground">{st.roll_number}</TableCell>
+                        <TableCell className="text-foreground">{st.full_name}</TableCell>
+                        <TableCell className="font-mono text-muted-foreground">@{st.username}</TableCell>
+                        <TableCell>
+                          <StatusBadge
+                            size="sm"
+                            status={st.is_active ? 'success' : 'failed'}
+                            label={st.user_status.toUpperCase()}
+                          />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Dialog>
+                            <DialogTrigger asChild>
+                              <Button size="sm" variant="outline">
+                                View Details
+                              </Button>
+                            </DialogTrigger>
+                            <DialogContent className="max-w-md">
+                              <DialogHeader>
+                                <DialogTitle>{st.full_name}</DialogTitle>
+                                <DialogDescription>
+                                  Candidate {st.candidate_code} · Roll {st.roll_number}
+                                </DialogDescription>
+                              </DialogHeader>
+                              <div className="grid grid-cols-2 gap-3 text-xs">
+                                <div className="rounded-lg border border-border p-3">
+                                  <div className="text-muted-foreground">Username</div>
+                                  <div className="mt-1 font-mono text-foreground">@{st.username}</div>
+                                </div>
+                                <div className="rounded-lg border border-border p-3">
+                                  <div className="text-muted-foreground">Account Status</div>
+                                  <div className="mt-1">
+                                    <StatusBadge
+                                      size="sm"
+                                      status={st.is_active ? 'success' : 'failed'}
+                                      label={st.user_status.toUpperCase()}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            </DialogContent>
+                          </Dialog>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             </div>
           }
@@ -330,17 +443,17 @@ export function CentrePortalApp({
                         return loadAll();
                       });
                   }}
-                  className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3"
+                  className="gp-card p-5 space-y-3"
                 >
-                  <h2 className="text-sm font-semibold text-slate-900">Create Examination Session</h2>
-                  <select value={sessForm.exam_id} onChange={(e) => setSessForm({ ...sessForm, exam_id: e.target.value })} className="w-full rounded border border-slate-300 bg-white px-3 py-1.5 text-xs">
+                  <h2 className="text-sm font-semibold text-foreground">Create Examination Session</h2>
+                  <select value={sessForm.exam_id} onChange={(e) => setSessForm({ ...sessForm, exam_id: e.target.value })} className="gp-input w-full px-3 py-1.5 text-xs">
                     {exams.map((ex) => (
                       <option key={ex.id} value={ex.id}>{ex.code} · {ex.title}</option>
                     ))}
                   </select>
-                  <input required placeholder="Session Title" value={sessForm.title} onChange={(e) => setSessForm({ ...sessForm, title: e.target.value })} className="w-full rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <input required placeholder="Room Code" value={sessForm.room_code} onChange={(e) => setSessForm({ ...sessForm, room_code: e.target.value })} className="w-full rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <button type="submit" className="rounded bg-[#0D1B2A] px-4 py-1.5 text-xs font-semibold text-white cursor-pointer">
+                  <input required placeholder="Session Title" value={sessForm.title} onChange={(e) => setSessForm({ ...sessForm, title: e.target.value })} className="gp-input w-full px-3 py-1.5 text-xs" />
+                  <input required placeholder="Room Code" value={sessForm.room_code} onChange={(e) => setSessForm({ ...sessForm, room_code: e.target.value })} className="gp-input w-full px-3 py-1.5 text-xs" />
+                  <button type="submit" className="gp-btn-primary px-4 py-1.5 text-xs cursor-pointer">
                     Create Session
                   </button>
                 </form>
@@ -356,21 +469,21 @@ export function CentrePortalApp({
                       })
                       .catch((err) => setMsg({ tone: 'fail', text: err.message }));
                   }}
-                  className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3"
+                  className="gp-card p-5 space-y-3"
                 >
-                  <h2 className="text-sm font-semibold text-slate-900">Assign Candidate to Session</h2>
-                  <select value={assignForm.session_id} onChange={(e) => setAssignForm({ ...assignForm, session_id: e.target.value })} className="w-full rounded border border-slate-300 bg-white px-3 py-1.5 text-xs">
+                  <h2 className="text-sm font-semibold text-foreground">Assign Candidate to Session</h2>
+                  <select value={assignForm.session_id} onChange={(e) => setAssignForm({ ...assignForm, session_id: e.target.value })} className="gp-input w-full px-3 py-1.5 text-xs">
                     {sessions.map((s) => (
                       <option key={s.id} value={s.id}>{s.session_code} · {s.room_code}</option>
                     ))}
                   </select>
-                  <select value={assignForm.student_id} onChange={(e) => setAssignForm({ ...assignForm, student_id: e.target.value })} className="w-full rounded border border-slate-300 bg-white px-3 py-1.5 text-xs">
+                  <select value={assignForm.student_id} onChange={(e) => setAssignForm({ ...assignForm, student_id: e.target.value })} className="gp-input w-full px-3 py-1.5 text-xs">
                     {students.map((st) => (
                       <option key={st.id} value={st.id}>{st.candidate_code} · {st.full_name}</option>
                     ))}
                   </select>
-                  <input required placeholder="Seat Number" value={assignForm.seat_number} onChange={(e) => setAssignForm({ ...assignForm, seat_number: e.target.value })} className="w-full rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <button type="submit" className="rounded bg-emerald-700 px-4 py-1.5 text-xs font-semibold text-white cursor-pointer">
+                  <input required placeholder="Seat Number" value={assignForm.seat_number} onChange={(e) => setAssignForm({ ...assignForm, seat_number: e.target.value })} className="gp-input w-full px-3 py-1.5 text-xs" />
+                  <button type="submit" className="rounded-lg bg-emerald-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer">
                     Assign Seat
                   </button>
                 </form>
@@ -382,36 +495,140 @@ export function CentrePortalApp({
         <Route
           path="packages"
           element={
-            <div className="rounded-lg border border-[#E2E8F0] bg-white overflow-hidden">
-              <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-900">
-                Centre Encrypted Packages ({packages.length})
+            <div className="space-y-5">
+              <div className="gp-card overflow-hidden">
+                <div className="border-b border-border bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground">
+                  Assigned Papers for {overview?.centre.code} ({assignedPapers.length})
+                </div>
+                <Table containerClassName="max-h-96 overflow-y-auto" className="text-xs">
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead>Paper Code</TableHead>
+                      <TableHead>Exam / Bank</TableHead>
+                      <TableHead>Lifecycle Status</TableHead>
+                      <TableHead>Merkle Leaf</TableHead>
+                      <TableHead>Release Status</TableHead>
+                      <TableHead className="text-right">Details</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {assignedPapers.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={6} className="px-4 py-6 text-center text-muted-foreground">
+                          No papers assigned to this centre yet.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      assignedPapers.map((cp) => (
+                        <TableRow key={cp.paper_id}>
+                          <TableCell className="font-mono font-semibold text-foreground">{cp.paper_code}</TableCell>
+                          <TableCell className="font-mono text-muted-foreground">{cp.exam_code} · {cp.bank_version}</TableCell>
+                          <TableCell>
+                            <StatusBadge
+                              size="sm"
+                              status={mapStatusVariant(cp.lifecycle_status)}
+                              label={cp.lifecycle_status}
+                            />
+                          </TableCell>
+                          <TableCell className="font-mono text-muted-foreground">
+                            {cp.merkle_leaf_hash ? `${cp.merkle_leaf_hash.slice(0, 12)}…` : 'Unregistered'}
+                          </TableCell>
+                          <TableCell>
+                            <StatusBadge
+                              size="sm"
+                              status={mapStatusVariant(cp.release_status ?? 'pending')}
+                              label={(cp.release_status ?? 'pending').toUpperCase()}
+                            />
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Dialog>
+                              <DialogTrigger asChild>
+                                <Button size="sm" variant="outline">
+                                  View Details
+                                </Button>
+                              </DialogTrigger>
+                              <DialogContent className="max-w-md">
+                                <DialogHeader>
+                                  <DialogTitle>Assigned Paper {cp.paper_code}</DialogTitle>
+                                  <DialogDescription>
+                                    Centre {overview?.centre.code} · Exam {cp.exam_code}
+                                  </DialogDescription>
+                                </DialogHeader>
+                                <div className="space-y-3 text-xs">
+                                  <div className="grid grid-cols-2 gap-3">
+                                    <div className="rounded-lg border border-border p-3">
+                                      <div className="text-muted-foreground">Bank Version</div>
+                                      <div className="mt-1 font-mono font-semibold text-foreground">{cp.bank_version}</div>
+                                    </div>
+                                    <div className="rounded-lg border border-border p-3">
+                                      <div className="text-muted-foreground">Release Custody</div>
+                                      <div className="mt-1 font-mono font-semibold text-foreground">{cp.release_status ?? 'pending'}</div>
+                                    </div>
+                                  </div>
+                                  <div className="rounded-lg border border-border bg-muted/60 p-3 font-mono text-[11px]">
+                                    <div className="text-muted-foreground">Merkle Leaf Hash</div>
+                                    <div className="mt-1 break-all text-foreground">{cp.merkle_leaf_hash ?? 'Unregistered'}</div>
+                                  </div>
+                                </div>
+                              </DialogContent>
+                            </Dialog>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
               </div>
-              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                <thead className="bg-slate-50 text-slate-600">
-                  <tr>
-                    <th className="px-4 py-2.5">Package Code</th>
-                    <th className="px-4 py-2.5">Encryption</th>
-                    <th className="px-4 py-2.5">Signature</th>
-                    <th className="px-4 py-2.5">Integrity</th>
-                    <th className="px-4 py-2.5">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {packages.map((p) => (
-                    <tr key={p.id}>
-                      <td className="px-4 py-2 font-mono">{p.package_code}</td>
-                      <td className="px-4 py-2 font-mono">{p.encryption_status}</td>
-                      <td className="px-4 py-2"><StatusBadge label={p.signature_status} tone={p.signature_status === 'verified' ? 'pass' : 'fail'} /></td>
-                      <td className="px-4 py-2"><StatusBadge label={p.integrity_status} tone={p.integrity_status === 'verified' ? 'pass' : 'fail'} /></td>
-                      <td className="px-4 py-2">
-                        <button type="button" onClick={() => void handleVerifyPkg(p.id)} className="rounded bg-[#0D1B2A] px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer">
-                          Verify Hash & Sig
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+
+              <div className="gp-card overflow-hidden">
+                <div className="border-b border-border bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground">
+                  Centre Encrypted Packages ({packages.length})
+                </div>
+                <Table containerClassName="max-h-96 overflow-y-auto" className="text-xs">
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead>Package Code</TableHead>
+                      <TableHead>Encryption</TableHead>
+                      <TableHead>Signature</TableHead>
+                      <TableHead>Integrity</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {packages.map((p) => (
+                      <TableRow key={p.id}>
+                        <TableCell className="font-mono text-foreground">{p.package_code}</TableCell>
+                        <TableCell>
+                          <StatusBadge
+                            size="sm"
+                            status={mapStatusVariant(p.encryption_status)}
+                            label={p.encryption_status}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge
+                            size="sm"
+                            status={p.signature_status === 'verified' ? 'success' : 'failed'}
+                            label={p.signature_status}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge
+                            size="sm"
+                            status={p.integrity_status === 'verified' ? 'success' : 'failed'}
+                            label={p.integrity_status}
+                          />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button size="sm" onClick={() => void handleVerifyPkg(p.id)}>
+                            Verify Hash &amp; Sig
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             </div>
           }
         />
@@ -420,14 +637,14 @@ export function CentrePortalApp({
           path="devices"
           element={
             <div className="space-y-5">
-              <div className="flex items-center justify-between rounded-lg border border-[#E2E8F0] bg-white p-4">
-                <div className="text-xs text-slate-700">
+              <div className="gp-card flex items-center justify-between p-4">
+                <div className="text-xs text-foreground/90">
                   Offline Sync & Heartbeat Verification for {overview?.centre.code}
                 </div>
                 <button
                   type="button"
                   onClick={() => void centreApi.triggerSync().then(loadAll)}
-                  className="inline-flex items-center gap-1.5 rounded bg-[#0D1B2A] px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+                  className="gp-btn-primary px-3 py-1.5 text-xs cursor-pointer"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   Sync Heartbeat Now
@@ -441,44 +658,56 @@ export function CentrePortalApp({
                     return loadAll();
                   });
                 }}
-                className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3"
+                className="gp-card p-5 space-y-3"
               >
-                <div className="text-sm font-semibold text-slate-900">Register Local Server / Workstation</div>
+                <div className="text-sm font-semibold text-foreground">Register Local Server / Workstation</div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-                  <input required placeholder="Device Code" value={devForm.device_code} onChange={(e) => setDevForm({ ...devForm, device_code: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <select value={devForm.device_type} onChange={(e) => setDevForm({ ...devForm, device_type: e.target.value })} className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs">
+                  <input required placeholder="Device Code" value={devForm.device_code} onChange={(e) => setDevForm({ ...devForm, device_code: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
+                  <select value={devForm.device_type} onChange={(e) => setDevForm({ ...devForm, device_type: e.target.value })} className="gp-input px-3 py-1.5 text-xs">
                     <option value="local_server">local_server</option>
                     <option value="proctor_terminal">proctor_terminal</option>
                     <option value="student_workstation">student_workstation</option>
                   </select>
-                  <input required placeholder="Hostname" value={devForm.hostname} onChange={(e) => setDevForm({ ...devForm, hostname: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
-                  <input required placeholder="LAN IP" value={devForm.ip_address} onChange={(e) => setDevForm({ ...devForm, ip_address: e.target.value })} className="rounded border border-slate-300 px-3 py-1.5 text-xs" />
+                  <input required placeholder="Hostname" value={devForm.hostname} onChange={(e) => setDevForm({ ...devForm, hostname: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
+                  <input required placeholder="LAN IP" value={devForm.ip_address} onChange={(e) => setDevForm({ ...devForm, ip_address: e.target.value })} className="gp-input px-3 py-1.5 text-xs" />
                 </div>
-                <button type="submit" className="rounded bg-[#0D1B2A] px-4 py-1.5 text-xs font-semibold text-white cursor-pointer">
+                <button type="submit" className="gp-btn-primary px-4 py-1.5 text-xs cursor-pointer">
                   Register Device
                 </button>
               </form>
-              <div className="rounded-lg border border-[#E2E8F0] bg-white overflow-hidden">
-                <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-600">
-                    <tr>
-                      <th className="px-4 py-2.5">Code</th>
-                      <th className="px-4 py-2.5">Type</th>
-                      <th className="px-4 py-2.5">Hostname / IP</th>
-                      <th className="px-4 py-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
+              <div className="gp-card overflow-hidden">
+                <Table containerClassName="max-h-96 overflow-y-auto" className="text-xs">
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead>Code</TableHead>
+                      <TableHead>Type</TableHead>
+                      <TableHead>Hostname / IP</TableHead>
+                      <TableHead>Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {devices.map((d) => (
-                      <tr key={d.id}>
-                        <td className="px-4 py-2 font-mono">{d.device_code}</td>
-                        <td className="px-4 py-2 font-mono">{d.device_type}</td>
-                        <td className="px-4 py-2 font-mono">{d.hostname} ({d.ip_address})</td>
-                        <td className="px-4 py-2"><StatusBadge label={d.status.toUpperCase()} tone={d.status === 'online' ? 'pass' : 'warn'} /></td>
-                      </tr>
+                      <TableRow key={d.id}>
+                        <TableCell className="font-mono text-foreground">{d.device_code}</TableCell>
+                        <TableCell className="font-mono text-muted-foreground">{d.device_type}</TableCell>
+                        <TableCell className="font-mono text-muted-foreground">{d.hostname} ({d.ip_address})</TableCell>
+                        <TableCell>
+                          <StatusBadge
+                            size="sm"
+                            status={
+                              d.status === 'online'
+                                ? 'success'
+                                : d.status === 'offline'
+                                  ? 'expired'
+                                  : 'pending'
+                            }
+                            label={d.status.toUpperCase()}
+                          />
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             </div>
           }
@@ -488,28 +717,39 @@ export function CentrePortalApp({
           path="incidents"
           element={
             <div className="space-y-5">
-              <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3">
-                <h2 className="text-sm font-semibold text-slate-900">Centre Incidents ({incidents.length})</h2>
+              <div className="gp-card p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-foreground">Centre Incidents ({incidents.length})</h2>
                 {incidents.map((inc) => (
-                  <div key={inc.id} className="flex items-center justify-between rounded border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <div key={inc.id} className="flex items-center justify-between rounded-lg border border-border bg-muted/60 p-3 text-xs">
                     <div>
-                      <div className="font-mono font-semibold text-slate-900">{inc.incident_code} · {inc.title}</div>
-                      <div className="text-slate-600">{inc.description}</div>
+                      <div className="font-mono font-semibold text-foreground">{inc.incident_code} · {inc.title}</div>
+                      <div className="text-muted-foreground">{inc.description}</div>
                     </div>
                     {inc.status !== 'resolved' && (
-                      <button type="button" onClick={() => void centreApi.updateIncident(inc.id, 'resolved').then(loadAll)} className="rounded bg-emerald-700 px-2.5 py-1 text-white cursor-pointer">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmAction({
+                            kind: 'resolve_incident',
+                            id: inc.id,
+                            incidentCode: inc.incident_code,
+                            title: inc.title,
+                          })
+                        }
+                        className="rounded-lg bg-emerald-700 px-2.5 py-1 text-white hover:bg-emerald-800 cursor-pointer"
+                      >
                         Resolve
                       </button>
                     )}
                   </div>
                 ))}
               </div>
-              <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-2 text-xs">
-                <h2 className="text-sm font-semibold text-slate-900">Centre Audit Log</h2>
+              <div className="gp-card p-5 space-y-2 text-xs">
+                <h2 className="text-sm font-semibold text-foreground">Centre Audit Log</h2>
                 {audit.map((a) => (
-                  <div key={a.id} className="flex justify-between border-b border-slate-100 py-1.5 font-mono">
+                  <div key={a.id} className="flex justify-between border-b border-border/70 py-1.5 font-mono text-foreground/90">
                     <span>@{a.actor_username} · {a.action}</span>
-                    <span className="text-slate-500">{new Date(a.created_at).toLocaleString()}</span>
+                    <span className="text-muted-foreground">{new Date(a.created_at).toLocaleString()}</span>
                   </div>
                 ))}
               </div>
@@ -518,6 +758,54 @@ export function CentrePortalApp({
         />
         <Route path="profile" element={<AccountProfileView user={user} onUserUpdated={onRefreshUser} />} />
       </Routes>
+
+      <ConfirmActionDialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(open) => !open && setConfirmAction(null)}
+        title={
+          confirmAction?.kind === 'toggle_invigilator'
+            ? confirmAction.isActive
+              ? `Suspend invigilator ${confirmAction.code}?`
+              : `Activate invigilator ${confirmAction.code}?`
+            : confirmAction?.kind === 'resolve_incident'
+              ? `Mark incident ${confirmAction.incidentCode} as resolved?`
+              : ''
+        }
+        description={
+          confirmAction?.kind === 'toggle_invigilator'
+            ? confirmAction.isActive
+              ? `Suspending ${confirmAction.fullName} revokes room proctoring access for this centre.`
+              : `Activating ${confirmAction.fullName} restores proctor portal access.`
+            : confirmAction?.kind === 'resolve_incident'
+              ? `Incident "${confirmAction.title}" will be recorded as resolved in the centre audit log.`
+              : ''
+        }
+        confirmLabel={
+          confirmAction?.kind === 'toggle_invigilator'
+            ? confirmAction.isActive
+              ? 'Suspend Invigilator'
+              : 'Activate Invigilator'
+            : 'Mark Resolved'
+        }
+        tone={
+          confirmAction?.kind === 'toggle_invigilator' && confirmAction.isActive
+            ? 'destructive'
+            : 'default'
+        }
+        onConfirm={async () => {
+          if (!confirmAction) return;
+          if (confirmAction.kind === 'toggle_invigilator') {
+            await centreApi.toggleInvigilator(
+              confirmAction.id,
+              confirmAction.isActive ? 'suspend' : 'activate',
+            );
+            await loadAll();
+          } else if (confirmAction.kind === 'resolve_incident') {
+            await centreApi.updateIncident(confirmAction.id, 'resolved');
+            await loadAll();
+          }
+        }}
+      />
     </PortalShell>
   );
 }

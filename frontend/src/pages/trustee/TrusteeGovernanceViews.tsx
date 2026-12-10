@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, KeyRound, RefreshCw, Search, ShieldOff } from 'lucide-react';
+import { KeyRound, RefreshCw, Search, ShieldOff } from 'lucide-react';
 import { trusteeApi } from '../../api/trusteeClient';
-import { StatusBadge } from '../../components/StatusBadge';
+import { ConfirmActionDialog } from '../../components/ConfirmActionDialog';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { CorbelPageHeader, CorbelSegmentedControl } from '@/components/ui/corbel-kit';
+import {
+  NotificationsMenu,
+  type NotificationMenuItem,
+} from '@/components/ui/notifications-menu';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import type {
   TrusteeAuditRecord,
   TrusteePortalProfile,
@@ -42,113 +56,104 @@ export function TrusteeAuditView({ token }: TrusteeAuditViewProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Cryptographic Audit Trail
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Chronological, append-only ledger of release requests, trustee signatures, Merkle verifications, token issuance, and package checks.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadAudit()}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Refresh Log
-        </button>
-      </div>
+      <CorbelPageHeader
+        eyebrow="Append-Only Ledger"
+        title="Cryptographic Audit Trail"
+        description="Chronological, append-only ledger of release requests, trustee signatures, Merkle verifications, token issuance, and package checks."
+        actions={
+          <button
+            type="button"
+            onClick={() => void loadAudit()}
+            className="gp-btn-secondary px-3 py-2 text-xs cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Refresh Log
+          </button>
+        }
+      />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] bg-white p-4">
-        <div className="flex items-center gap-2">
-          {['all', 'verified', 'failed'].map((opt) => (
-            <button
-              key={opt}
-              type="button"
-              onClick={() => setOutcome(opt)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize cursor-pointer ${
-                outcome === opt
-                  ? 'bg-[#0D1B2A] text-white'
-                  : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              {opt === 'all' ? 'All Events' : opt}
-            </button>
-          ))}
-        </div>
+      <div className="gp-card flex flex-wrap items-center justify-between gap-3 p-4">
+        <CorbelSegmentedControl
+          ariaLabel="Filter audit events by outcome"
+          size="sm"
+          value={outcome}
+          onChange={setOutcome}
+          items={[
+            { id: 'all', label: 'All Events' },
+            { id: 'verified', label: 'Verified' },
+            { id: 'failed', label: 'Failed' },
+          ]}
+        />
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+          <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter by actor, event type..."
             aria-label="Search audit events"
-            className="w-64 rounded-md border border-slate-300 py-1.5 pl-8 pr-3 text-xs text-slate-800 focus:border-[#0D1B2A] focus:outline-none"
+            className="gp-input w-64 py-1.5 pl-8 pr-3 text-xs"
           />
         </div>
       </div>
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive">
           {error}
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50 font-semibold text-slate-600">
-              <tr>
-                <th className="px-4 py-3">Event ID</th>
-                <th className="px-4 py-3">Actor</th>
-                <th className="px-4 py-3">Event Type</th>
-                <th className="px-4 py-3">Context / Mode</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Timestamp</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading && records.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    Loading tamper-evident audit records...
-                  </td>
-                </tr>
-              ) : records.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    No matching audit records found.
-                  </td>
-                </tr>
-              ) : (
-                records.map((rec) => (
-                  <tr key={`${rec.source}-${rec.id}`} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-2.5 font-mono text-slate-800">{rec.event_id}</td>
-                    <td className="px-4 py-2.5 font-mono text-slate-700">{rec.actor}</td>
-                    <td className="px-4 py-2.5 font-mono font-medium text-slate-900">
-                      {rec.event_type}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600">
-                      {rec.mode}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <StatusBadge
-                        label={rec.verification_status.toUpperCase()}
-                        tone={rec.verification_status === 'verified' ? 'pass' : 'fail'}
-                      />
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">
-                      {new Date(rec.timestamp).toLocaleString()}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+      <div className="gp-card overflow-hidden">
+        <Table containerClassName="max-h-[560px] overflow-y-auto" className="text-xs">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Event ID</TableHead>
+              <TableHead>Actor</TableHead>
+              <TableHead>Event Type</TableHead>
+              <TableHead>Context / Mode</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Timestamp</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading && records.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                  Loading tamper-evident audit records...
+                </TableCell>
+              </TableRow>
+            ) : records.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                  No matching audit records found.
+                </TableCell>
+              </TableRow>
+            ) : (
+              records.map((rec) => (
+                <TableRow key={`${rec.source}-${rec.id}`}>
+                  <TableCell className="font-mono text-foreground/90">{rec.event_id}</TableCell>
+                  <TableCell className="font-mono text-muted-foreground">{rec.actor}</TableCell>
+                  <TableCell className="font-mono font-medium text-foreground">
+                    {rec.event_type}
+                  </TableCell>
+                  <TableCell className="font-mono text-[11px] text-muted-foreground">
+                    {rec.mode}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge
+                      size="sm"
+                      status={rec.verification_status === 'verified' ? 'success' : 'failed'}
+                      label={rec.verification_status.toUpperCase()}
+                    />
+                  </TableCell>
+                  <TableCell className="font-mono text-[11px] text-muted-foreground">
+                    {new Date(rec.timestamp).toLocaleString()}
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
       </div>
     </div>
   );
@@ -183,96 +188,75 @@ export function TrusteeAlertsView({ token }: TrusteeAlertsViewProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Security Alerts & Anomaly Monitor
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Read-only cryptographic anomalies detected across signature checks, replay gates, Merkle commitments, and package digests.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadAlerts()}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Refresh Alerts
-        </button>
-      </div>
-
-      <div className="flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white p-4">
-        {['all', 'critical', 'high', 'medium'].map((sev) => (
+      <CorbelPageHeader
+        eyebrow="Anomaly & Telemetry Monitor"
+        title="Security Alerts & Anomaly Monitor"
+        description="Read-only cryptographic anomalies detected across signature checks, replay gates, Merkle commitments, and package digests."
+        actions={
           <button
-            key={sev}
             type="button"
-            onClick={() => setSeverity(sev)}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize cursor-pointer ${
-              severity === sev
-                ? 'bg-[#0D1B2A] text-white'
-                : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-            }`}
+            onClick={() => void loadAlerts()}
+            className="gp-btn-secondary px-3 py-2 text-xs cursor-pointer"
           >
-            {sev === 'all' ? 'All Severities' : sev}
+            <RefreshCw className="h-3.5 w-3.5" />
+            Refresh Alerts
           </button>
-        ))}
+        }
+      />
+
+      <div className="gp-card flex items-center justify-between p-4">
+        <CorbelSegmentedControl
+          ariaLabel="Filter security alerts by severity"
+          size="sm"
+          value={severity}
+          onChange={setSeverity}
+          items={[
+            { id: 'all', label: 'All Severities' },
+            { id: 'critical', label: 'Critical' },
+            { id: 'high', label: 'High' },
+            { id: 'medium', label: 'Medium' },
+          ]}
+        />
       </div>
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive">
           {error}
         </div>
       )}
 
       {loading && alerts.length === 0 ? (
-        <div className="h-36 animate-pulse rounded-lg border border-slate-200 bg-white" />
-      ) : alerts.length === 0 ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-8 text-center text-sm text-emerald-900">
-          No open cryptographic anomalies or unauthorized release attempts recorded.
-        </div>
+        <div className="h-36 animate-pulse rounded-xl border border-border bg-card" />
       ) : (
-        <div className="space-y-3">
-          {alerts.map((alert) => (
-            <div
-              key={alert.id}
-              className="rounded-lg border border-[#E2E8F0] bg-white p-4"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle
-                    className={`h-4 w-4 ${
-                      alert.severity === 'critical'
-                        ? 'text-red-700'
-                        : alert.severity === 'high'
-                          ? 'text-amber-700'
-                          : 'text-slate-600'
-                    }`}
-                  />
-                  <span className="text-sm font-semibold text-slate-900">{alert.title}</span>
-                  <StatusBadge
-                    label={alert.severity.toUpperCase()}
-                    tone={alert.severity === 'critical' ? 'fail' : 'warn'}
-                  />
-                  <StatusBadge
-                    label={alert.investigation_status.toUpperCase()}
-                    tone={alert.investigation_status === 'open' ? 'warn' : 'pass'}
-                  />
-                </div>
-                <span className="font-mono text-[11px] text-slate-500">
-                  {new Date(alert.timestamp).toLocaleString()}
-                </span>
-              </div>
-              <p className="mt-2 text-xs text-slate-700">{alert.description}</p>
-              <div className="mt-2 font-mono text-[11px] text-slate-500">
-                Type: {alert.alert_type}
-                {alert.exam_id ? ` · Exam #${alert.exam_id}` : ''}
-                {alert.release_request_id ? ` · Request #${alert.release_request_id}` : ''}
-                {alert.centre_id ? ` · Centre #${alert.centre_id}` : ''}
-              </div>
-            </div>
-          ))}
-        </div>
+        <NotificationsMenu
+          title={`Security Alerts & Anomaly Feed (${alerts.length})`}
+          emptyText="No open cryptographic anomalies or unauthorized release attempts recorded."
+          notifications={alerts.map<NotificationMenuItem>((alert) => ({
+            id: alert.id,
+            category: 'alert',
+            user: {
+              name: alert.alert_type,
+              fallback: alert.severity.slice(0, 2).toUpperCase(),
+            },
+            action: alert.title,
+            target: [
+              alert.exam_id ? `Exam #${alert.exam_id}` : null,
+              alert.release_request_id ? `Request #${alert.release_request_id}` : null,
+              alert.centre_id ? `Centre #${alert.centre_id}` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ') || undefined,
+            content: alert.description,
+            timestamp: new Date(alert.timestamp).toLocaleString(),
+            isRead: alert.investigation_status !== 'open',
+            severity:
+              alert.severity === 'critical' ||
+              alert.severity === 'high' ||
+              alert.severity === 'medium'
+                ? alert.severity
+                : 'info',
+          }))}
+        />
       )}
     </div>
   );
@@ -290,7 +274,7 @@ export function TrusteeProfileView({
   onProfileUpdated,
 }: TrusteeProfileViewProps) {
   const [busy, setBusy] = useState<'rotate' | 'revoke' | null>(null);
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [confirmProfileAction, setConfirmProfileAction] = useState<'rotate' | 'revoke' | null>(null);
   const [message, setMessage] = useState<{ tone: 'pass' | 'fail'; text: string } | null>(null);
 
   async function handleRotateKey() {
@@ -319,7 +303,6 @@ export function TrusteeProfileView({
     try {
       const updated = await trusteeApi.revokeSelf(token);
       onProfileUpdated(updated);
-      setConfirmRevoke(false);
       setMessage({
         tone: 'pass',
         text: 'Trustee signing credential has been revoked. Further approvals are permanently blocked.',
@@ -336,21 +319,18 @@ export function TrusteeProfileView({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-          My Security Profile
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Personal trustee identity, registered Ed25519 public verification fingerprint, authentication posture, and credential lifecycle controls.
-        </p>
-      </div>
+      <CorbelPageHeader
+        eyebrow="Identity & Key Custody"
+        title="My Security Profile"
+        description="Personal trustee identity, registered Ed25519 public verification fingerprint, authentication posture, and credential lifecycle controls."
+      />
 
       {message && (
         <div
-          className={`rounded-md border px-4 py-3 text-xs font-medium ${
+          className={`rounded-lg border px-4 py-3 text-xs font-medium ${
             message.tone === 'pass'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-              : 'border-red-200 bg-red-50 text-red-800'
+              ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+              : 'border-destructive/30 bg-destructive/10 text-destructive'
           }`}
         >
           {message.text}
@@ -358,44 +338,44 @@ export function TrusteeProfileView({
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="lg:col-span-2 gp-card p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-border/70 pb-3">
             <div>
-              <div className="font-mono text-base font-semibold text-slate-900">
+              <div className="font-mono text-base font-semibold text-foreground">
                 {profile.code} · {profile.name}
               </div>
-              <div className="text-xs text-slate-500">
+              <div className="text-xs text-muted-foreground">
                 {profile.role} · {profile.email}
               </div>
             </div>
             <StatusBadge
+              status={profile.status === 'active' ? 'success' : 'failed'}
               label={profile.status === 'active' ? 'ACTIVE TRUSTEE' : 'REVOKED'}
-              tone={profile.status === 'active' ? 'pass' : 'fail'}
             />
           </div>
 
           <dl className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
             <div>
-              <dt className="text-slate-500">Registered Signing Key ID</dt>
-              <dd className="mt-0.5 font-mono font-semibold text-slate-900">{profile.key_id}</dd>
+              <dt className="text-muted-foreground">Registered Signing Key ID</dt>
+              <dd className="mt-0.5 font-mono font-semibold text-foreground">{profile.key_id}</dd>
             </div>
             <div>
-              <dt className="text-slate-500">Signing Key Status</dt>
-              <dd className="mt-0.5 font-mono font-semibold text-slate-900">
+              <dt className="text-muted-foreground">Signing Key Status</dt>
+              <dd className="mt-0.5 font-mono font-semibold text-foreground">
                 {profile.signing_key_status}
               </dd>
             </div>
             <div className="sm:col-span-2">
-              <dt className="text-slate-500">Ed25519 Public Key Fingerprint (SHA-256)</dt>
-              <dd className="mt-0.5 break-all font-mono text-slate-800">{profile.key_fingerprint}</dd>
+              <dt className="text-muted-foreground">Ed25519 Public Key Fingerprint (SHA-256)</dt>
+              <dd className="mt-0.5 break-all font-mono text-foreground/90">{profile.key_fingerprint}</dd>
             </div>
             <div>
-              <dt className="text-slate-500">MFA Posture</dt>
-              <dd className="mt-0.5 font-mono text-slate-800">{profile.mfa_status}</dd>
+              <dt className="text-muted-foreground">MFA Posture</dt>
+              <dd className="mt-0.5 font-mono text-foreground/90">{profile.mfa_status}</dd>
             </div>
             <div>
-              <dt className="text-slate-500">Last Authentication</dt>
-              <dd className="mt-0.5 font-mono text-slate-800">
+              <dt className="text-muted-foreground">Last Authentication</dt>
+              <dd className="mt-0.5 font-mono text-foreground/90">
                 {profile.last_authenticated_at
                   ? new Date(profile.last_authenticated_at).toLocaleString()
                   : 'Current Session'}
@@ -403,16 +383,16 @@ export function TrusteeProfileView({
             </div>
           </dl>
 
-          <div className="border-t border-slate-100 pt-3">
-            <div className="text-xs font-semibold text-slate-800">Assigned Examination Scope</div>
+          <div className="border-t border-border/70 pt-3">
+            <div className="text-xs font-semibold text-foreground">Assigned Examination Scope</div>
             <div className="mt-2 flex flex-wrap gap-2">
               {profile.assigned_exams.length === 0 ? (
-                <span className="text-xs text-slate-500">No active examinations assigned.</span>
+                <span className="text-xs text-muted-foreground">No active examinations assigned.</span>
               ) : (
                 profile.assigned_exams.map((ex) => (
                   <span
                     key={ex.id}
-                    className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-800"
+                    className="rounded-md border border-border bg-muted/60 px-2.5 py-1 font-mono text-xs text-foreground/90"
                   >
                     {ex.code} ({ex.target_centres} centres)
                   </span>
@@ -423,120 +403,120 @@ export function TrusteeProfileView({
         </div>
 
         {/* Key Lifecycle Actions */}
-        <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-4">
-          <h2 className="text-sm font-semibold text-slate-900">Signing Key Controls</h2>
-          <p className="text-xs text-slate-600">
+        <div className="gp-card p-5 space-y-4">
+          <h2 className="text-sm font-semibold text-foreground">Signing Key Controls</h2>
+          <p className="text-xs text-muted-foreground">
             Private Ed25519 keys remain in the hardware/local keystore and are never exported over API or UI.
           </p>
 
           <button
             type="button"
             disabled={profile.status !== 'active' || busy !== null}
-            onClick={() => void handleRotateKey()}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-45 cursor-pointer"
+            onClick={() => setConfirmProfileAction('rotate')}
+            className="gp-btn-secondary w-full px-4 py-2 text-xs disabled:opacity-45 cursor-pointer"
           >
             <KeyRound className="h-4 w-4" />
             {busy === 'rotate' ? 'Rotating Key...' : 'Rotate My Ed25519 Key'}
           </button>
 
-          {!confirmRevoke ? (
-            <button
-              type="button"
-              disabled={profile.status !== 'active' || busy !== null}
-              onClick={() => setConfirmRevoke(true)}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-red-300 bg-red-50 px-4 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-45 cursor-pointer"
-            >
-              <ShieldOff className="h-4 w-4" />
-              Revoke My Trustee Credential
-            </button>
-          ) : (
-            <div className="rounded-md border border-red-200 bg-red-50 p-3 space-y-2 text-xs text-red-900">
-              <div className="font-semibold">Confirm permanent self-revocation?</div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => void handleRevokeSelf()}
-                  className="rounded bg-red-700 px-3 py-1.5 font-semibold text-white hover:bg-red-800 cursor-pointer"
-                >
-                  {busy === 'revoke' ? 'Revoking...' : 'Confirm Revoke'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmRevoke(false)}
-                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
+          <button
+            type="button"
+            disabled={profile.status !== 'active' || busy !== null}
+            onClick={() => setConfirmProfileAction('revoke')}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-destructive/35 bg-destructive/10 px-4 py-2 text-xs font-semibold text-destructive hover:bg-red-100 disabled:opacity-45 cursor-pointer"
+          >
+            <ShieldOff className="h-4 w-4" />
+            Revoke My Trustee Credential
+          </button>
         </div>
       </div>
 
+      <ConfirmActionDialog
+        open={Boolean(confirmProfileAction)}
+        onOpenChange={(open) => !open && setConfirmProfileAction(null)}
+        title={
+          confirmProfileAction === 'rotate'
+            ? 'Rotate your Ed25519 signing key?'
+            : 'Revoke your trustee signing credential?'
+        }
+        description={
+          confirmProfileAction === 'rotate'
+            ? `This generates a fresh Ed25519 key pair for ${profile.code} and updates your active verification Key ID.`
+            : `Self-revocation permanently deactivates ${profile.code}. Further approvals or rejections using your credential will be blocked.`
+        }
+        confirmLabel={confirmProfileAction === 'rotate' ? 'Rotate Key' : 'Confirm Revoke'}
+        tone={confirmProfileAction === 'revoke' ? 'destructive' : 'default'}
+        busy={busy !== null}
+        onConfirm={async () => {
+          if (confirmProfileAction === 'rotate') {
+            await handleRotateKey();
+          } else if (confirmProfileAction === 'revoke') {
+            await handleRevokeSelf();
+          }
+        }}
+      />
+
       {/* Personal Approval & Rejection History */}
-      <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-900">
+      <div className="gp-card p-5 space-y-3">
+        <h2 className="text-sm font-semibold text-foreground">
           Personal Signing History ({profile.approval_history.length} Approvals ·{' '}
           {profile.rejection_history.length} Rejections)
         </h2>
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600">
-              <tr>
-                <th className="px-4 py-2.5">Decision</th>
-                <th className="px-4 py-2.5">Request ID</th>
-                <th className="px-4 py-2.5">Key ID</th>
-                <th className="px-4 py-2.5">Signature Status</th>
-                <th className="px-4 py-2.5">Timestamp</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {profile.approval_history.length === 0 && profile.rejection_history.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
-                    No personal approval or rejection signatures recorded yet.
-                  </td>
-                </tr>
-              ) : (
-                <>
-                  {profile.approval_history.map((a) => (
-                    <tr key={`app-${a.id}`}>
-                      <td className="px-4 py-2.5">
-                        <StatusBadge label="APPROVED" tone="pass" />
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-slate-800">
-                        Request #{a.release_request_id}
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-slate-600">{a.key_id}</td>
-                      <td className="px-4 py-2.5 font-mono text-emerald-700">
-                        {a.signature_verified ? 'Ed25519 Verified' : 'Unverified'}
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">
-                        {new Date(a.approved_at).toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
-                  {profile.rejection_history.map((r) => (
-                    <tr key={`rej-${r.id}`}>
-                      <td className="px-4 py-2.5">
-                        <StatusBadge label="REJECTED" tone="fail" />
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-slate-800">
-                        Request #{r.release_request_id}
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-slate-600">{r.key_id}</td>
-                      <td className="px-4 py-2.5 text-slate-700">{r.reason}</td>
-                      <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">
-                        {new Date(r.rejected_at).toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
-                </>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <Table containerClassName="max-h-80 overflow-y-auto rounded-lg border border-border" className="text-xs">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Decision</TableHead>
+              <TableHead>Request ID</TableHead>
+              <TableHead>Key ID</TableHead>
+              <TableHead>Signature Status</TableHead>
+              <TableHead>Timestamp</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {profile.approval_history.length === 0 && profile.rejection_history.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
+                  No personal approval or rejection signatures recorded yet.
+                </TableCell>
+              </TableRow>
+            ) : (
+              <>
+                {profile.approval_history.map((a) => (
+                  <TableRow key={`app-${a.id}`}>
+                    <TableCell>
+                      <StatusBadge size="sm" status="success" label="APPROVED" />
+                    </TableCell>
+                    <TableCell className="font-mono text-foreground">
+                      Request #{a.release_request_id}
+                    </TableCell>
+                    <TableCell className="font-mono text-muted-foreground">{a.key_id}</TableCell>
+                    <TableCell className="font-mono text-emerald-700 dark:text-emerald-400">
+                      {a.signature_verified ? 'Ed25519 Verified' : 'Unverified'}
+                    </TableCell>
+                    <TableCell className="font-mono text-[11px] text-muted-foreground">
+                      {new Date(a.approved_at).toLocaleString()}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {profile.rejection_history.map((r) => (
+                  <TableRow key={`rej-${r.id}`}>
+                    <TableCell>
+                      <StatusBadge size="sm" status="failed" label="REJECTED" />
+                    </TableCell>
+                    <TableCell className="font-mono text-foreground">
+                      Request #{r.release_request_id}
+                    </TableCell>
+                    <TableCell className="font-mono text-muted-foreground">{r.key_id}</TableCell>
+                    <TableCell className="text-foreground/90">{r.reason}</TableCell>
+                    <TableCell className="font-mono text-[11px] text-muted-foreground">
+                      {new Date(r.rejected_at).toLocaleString()}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </>
+            )}
+          </TableBody>
+        </Table>
       </div>
     </div>
   );

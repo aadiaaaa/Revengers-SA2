@@ -254,6 +254,8 @@ class GenerationRequest(BaseModel):
     seed: int = Field(default=202601, ge=1, le=2_147_483_647)
     paper_count: int | None = Field(default=None, ge=1, le=5000)
     run_async: bool = False
+    auto_integrate: bool = True
+    bank_version: str = Field(default="QB-V1", min_length=2, max_length=48)
 
 
 class GenerationJobOut(BaseModel):
@@ -275,6 +277,11 @@ class GenerationJobOut(BaseModel):
     overlap_metrics: dict[str, Any] = Field(default_factory=dict)
     usage_metrics: dict[str, Any] = Field(default_factory=dict)
     error_message: str | None = None
+    propagation_status: str | None = None
+    propagation_error: str | None = None
+    merkle_registry_id: int | None = None
+    merkle_root: str | None = None
+    release_request_id: int | None = None
     created_at: datetime
 
 
@@ -302,6 +309,16 @@ class PaperSummaryOut(BaseModel):
     max_overlap_with_other: int
     mean_overlap_with_other: float
     is_valid: bool
+    bank_version: str = "QB-V1"
+    lifecycle_status: str = "GENERATED"
+    creator_username: str = "system-admin"
+    merkle_registry_id: int | None = None
+    merkle_leaf_hash: str | None = None
+    merkle_root: str | None = None
+    merkle_registered_at: datetime | None = None
+    release_request_id: int | None = None
+    authorized_at: datetime | None = None
+    released_at: datetime | None = None
     created_at: datetime
 
 
@@ -1026,6 +1043,51 @@ class TrusteeOverviewOut(BaseModel):
     open_alerts_count: int
     recent_activity: list[TrusteeAuditRecordOut]
     trustee: TrusteePortalProfileOut
+
+
+class PaperLifecycleSummaryOut(BaseModel):
+    exam_id: int
+    exam_code: str
+    active_job_id: int | None = None
+    total_papers: int
+    lifecycle_counts: dict[str, int]
+    merkle_registered_count: int
+    awaiting_authorization_count: int
+    authorized_count: int
+    released_count: int
+    latest_registry_id: int | None = None
+    latest_registry_version: int | None = None
+    latest_merkle_root: str | None = None
+    latest_release_request_id: int | None = None
+    latest_release_status: str | None = None
+    outbox_status: str | None = None
+    outbox_error: str | None = None
+
+
+class CentrePaperFeedItemOut(BaseModel):
+    paper_id: int
+    paper_code: str
+    exam_id: int
+    exam_code: str
+    job_id: int
+    centre_id: int
+    centre_code: str
+    bank_version: str
+    lifecycle_status: str
+    creator_username: str
+    question_set_hash: str
+    merkle_registry_id: int | None = None
+    merkle_leaf_hash: str | None = None
+    merkle_root: str | None = None
+    merkle_verified: bool
+    package_code: str | None = None
+    package_integrity_status: str | None = None
+    release_request_id: int | None = None
+    release_status: str | None = None
+    authorized_at: datetime | None = None
+    released_at: datetime | None = None
+    created_at: datetime
+
 
 
 

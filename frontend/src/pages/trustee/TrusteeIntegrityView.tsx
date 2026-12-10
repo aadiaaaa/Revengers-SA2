@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, FileCheck2, Play, Search, ShieldAlert, XCircle } from 'lucide-react';
 import { trusteeApi } from '../../api/trusteeClient';
-import { StatusBadge } from '../../components/StatusBadge';
+import { StatusBadge, type StatusVariant } from '@/components/ui/status-badge';
 import type {
   TrusteeInclusionProof,
   TrusteeIntegrityReport,
@@ -56,11 +56,11 @@ const CHECK_LABELS: Array<{
   },
 ];
 
-function stateToTone(state: VerificationState): 'pass' | 'fail' | 'warn' | 'neutral' {
-  if (state === 'verified') return 'pass';
-  if (state === 'failed') return 'fail';
-  if (state === 'pending') return 'warn';
-  return 'neutral';
+function stateToVariant(state: VerificationState): StatusVariant {
+  if (state === 'verified') return 'success';
+  if (state === 'failed') return 'failed';
+  if (state === 'pending') return 'in_review';
+  return 'expired';
 }
 
 function stateToLabel(state: VerificationState): string {
@@ -146,25 +146,28 @@ export function TrusteeIntegrityView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--chart-2)]">
+            Cryptographic Custody Audit
+          </p>
+          <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">
             Cryptographic Integrity Verification
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-muted-foreground">
             Verify Merkle root signatures, assignment leaves, inclusion paths, package digests, and manifests before release approval.
           </p>
         </div>
         {requests.length > 0 && (
           <div className="flex items-center gap-2">
-            <label htmlFor="integrity-req-select" className="text-xs font-medium text-slate-600">
+            <label htmlFor="integrity-req-select" className="text-xs font-medium text-muted-foreground">
               Release Request
             </label>
             <select
               id="integrity-req-select"
               value={activeId ?? ''}
               onChange={(e) => onSelectRequest(Number(e.target.value))}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-800 focus:border-[#0D1B2A] focus:outline-none"
+              className="gp-input px-3 py-1.5 font-mono text-xs"
             >
               {requests.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -177,24 +180,31 @@ export function TrusteeIntegrityView({
       </div>
 
       {!activeRequest ? (
-        <div className="rounded-lg border border-[#E2E8F0] bg-white p-8 text-center text-sm text-slate-500">
+        <div className="gp-card p-8 text-center text-sm text-muted-foreground">
           No release requests are available to verify yet.
         </div>
       ) : (
         <>
-          <div className="rounded-lg border border-[#E2E8F0] bg-white p-5">
+          <div className="gp-card p-5">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-sm font-semibold text-slate-900">
+                  <span className="font-mono text-sm font-semibold text-foreground">
                     {activeRequest.request_code}
                   </span>
                   <StatusBadge
-                    label={report ? `Overall: ${stateToLabel(report.overall_status)}` : 'Overall: Pending Execution'}
-                    tone={report ? stateToTone(report.overall_status) : 'warn'}
+                    status={running ? 'in_progress' : report ? stateToVariant(report.overall_status) : 'pending'}
+                    spin={running}
+                    label={
+                      running
+                        ? 'Verifying Proofs'
+                        : report
+                          ? `Overall: ${stateToLabel(report.overall_status)}`
+                          : 'Overall: Pending Execution'
+                    }
                   />
                 </div>
-                <div className="font-mono text-xs text-slate-500">
+                <div className="font-mono text-xs text-muted-foreground">
                   Registry {activeRequest.registry_code} (v{activeRequest.registry_version}) · Root{' '}
                   {activeRequest.merkle_root.slice(0, 20)}...
                 </div>
@@ -207,13 +217,13 @@ export function TrusteeIntegrityView({
                   onChange={(e) => setCentreInput(e.target.value)}
                   placeholder="Sample Centre ID (auto)"
                   aria-label="Optional sample centre ID"
-                  className="w-44 rounded-md border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-800 focus:border-[#0D1B2A] focus:outline-none"
+                  className="gp-input w-44 px-3 py-1.5 font-mono text-xs"
                 />
                 <button
                   type="button"
                   disabled={running}
                   onClick={() => void handleRunVerification()}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-[#0D1B2A] px-4 py-2 text-xs font-medium text-white hover:bg-[#172C44] disabled:opacity-50 cursor-pointer"
+                  className="gp-btn-primary px-4 py-2 text-xs cursor-pointer"
                 >
                   <Play className="h-3.5 w-3.5" />
                   {running ? 'Verifying Cryptographic Proofs...' : 'Run Live Verification'}
@@ -222,13 +232,13 @@ export function TrusteeIntegrityView({
             </div>
 
             {error && (
-              <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+              <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                 {error}
               </div>
             )}
 
             {!report && (
-              <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+              <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-700 dark:text-amber-300">
                 Cryptographic verification has not run in this session yet. All checks remain <strong>Pending</strong> until backend verification executes.
               </div>
             )}
@@ -241,14 +251,18 @@ export function TrusteeIntegrityView({
               return (
                 <div
                   key={item.key}
-                  className="rounded-lg border border-[#E2E8F0] bg-white p-4"
+                  className="gp-card p-4"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <h2 className="text-sm font-semibold text-slate-900">{item.title}</h2>
-                      <p className="mt-1 text-xs text-slate-600">{item.description}</p>
+                      <h2 className="text-sm font-semibold text-foreground">{item.title}</h2>
+                      <p className="mt-1 text-xs text-muted-foreground">{item.description}</p>
                     </div>
-                    <StatusBadge label={stateToLabel(status)} tone={stateToTone(status)} />
+                    <StatusBadge
+                      size="sm"
+                      status={stateToVariant(status)}
+                      label={stateToLabel(status)}
+                    />
                   </div>
                 </div>
               );
@@ -257,50 +271,50 @@ export function TrusteeIntegrityView({
 
           {/* Detailed Verification Report */}
           {report && (
-            <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <div className="gp-card p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
+                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                   {report.overall_status === 'verified' ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                    <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
                   ) : (
-                    <XCircle className="h-4 w-4 text-red-700" />
+                    <XCircle className="h-4 w-4 text-destructive" />
                   )}
                   Backend Verification Report
                 </div>
-                <span className="font-mono text-xs text-slate-500">
+                <span className="font-mono text-xs text-muted-foreground">
                   Verified At: {new Date(report.checked_at).toLocaleString()}
                 </span>
               </div>
 
               <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-4">
                 <div>
-                  <dt className="text-slate-500">Packages Verified</dt>
-                  <dd className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                  <dt className="text-muted-foreground">Packages Verified</dt>
+                  <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
                     {report.package_verified_count} / {report.package_total_count}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Sample Inclusion Proof Centre</dt>
-                  <dd className="mt-0.5 font-mono font-semibold text-slate-900">
+                  <dt className="text-muted-foreground">Sample Inclusion Proof Centre</dt>
+                  <dd className="mt-0.5 font-mono font-semibold text-foreground">
                     {report.sample_proof_centre_code ?? 'N/A'}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Registry Version</dt>
-                  <dd className="mt-0.5 font-mono font-semibold text-slate-900">
+                  <dt className="text-muted-foreground">Registry Version</dt>
+                  <dd className="mt-0.5 font-mono font-semibold text-foreground">
                     v{report.registry_version} ({report.registry_code})
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Merkle Root</dt>
-                  <dd className="mt-0.5 truncate font-mono text-slate-800" title={report.merkle_root}>
+                  <dt className="text-muted-foreground">Merkle Root</dt>
+                  <dd className="mt-0.5 truncate font-mono text-foreground/90" title={report.merkle_root}>
                     {report.merkle_root}
                   </dd>
                 </div>
               </dl>
 
               {report.failure_reasons.length > 0 && (
-                <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
                   <div className="flex items-center gap-1.5 font-semibold">
                     <ShieldAlert className="h-4 w-4" />
                     Detected Integrity Failures
@@ -316,14 +330,14 @@ export function TrusteeIntegrityView({
           )}
 
           {/* Centre Inclusion Proof Inspector */}
-          <div className="rounded-lg border border-[#E2E8F0] bg-white p-5 space-y-4">
+          <div className="gp-card p-5 space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <FileCheck2 className="h-4 w-4 text-slate-700" />
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <FileCheck2 className="h-4 w-4 text-[var(--chart-2)]" />
                   Centre Merkle Inclusion Proof Inspector
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-600">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   Audit a single centre assignment proof against the committed Merkle root without downloading plaintext papers.
                 </p>
               </div>
@@ -334,13 +348,13 @@ export function TrusteeIntegrityView({
                   onChange={(e) => setProofCentreId(e.target.value)}
                   placeholder="Centre ID (e.g. 1)"
                   aria-label="Centre ID for inclusion proof"
-                  className="w-36 rounded-md border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-800 focus:border-[#0D1B2A] focus:outline-none"
+                  className="gp-input w-36 px-3 py-1.5 font-mono text-xs"
                 />
                 <button
                   type="button"
                   disabled={proofLoading}
                   onClick={() => void handleInspectProof()}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                  className="gp-btn-secondary px-3 py-1.5 text-xs cursor-pointer"
                 >
                   <Search className="h-3.5 w-3.5" />
                   {proofLoading ? 'Checking...' : 'Verify Proof'}
@@ -349,25 +363,26 @@ export function TrusteeIntegrityView({
             </div>
 
             {proofError && (
-              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                 {proofError}
               </div>
             )}
 
             {proofData && (
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-4 text-xs space-y-2">
+              <div className="rounded-lg border border-border bg-muted/60 p-4 text-xs space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono font-semibold text-slate-900">
+                  <span className="font-mono font-semibold text-foreground">
                     {proofData.centre_code} ({proofData.centre_name}) · Leaf Index {proofData.leaf_index} · Depth {proofData.siblings.length}
                   </span>
                   {proofVerify && (
                     <StatusBadge
+                      size="sm"
+                      status={proofVerify.is_valid ? 'success' : 'failed'}
                       label={proofVerify.is_valid ? 'Proof Verified Against Root' : 'Proof Verification Failed'}
-                      tone={proofVerify.is_valid ? 'pass' : 'fail'}
                     />
                   )}
                 </div>
-                <div className="font-mono text-[11px] text-slate-700 break-all">
+                <div className="font-mono text-[11px] text-foreground/90 break-all">
                   <div>Leaf Hash: {proofData.leaf_hash}</div>
                   {proofVerify && <div>Reconstructed Root: {proofVerify.reconstructed_root}</div>}
                 </div>

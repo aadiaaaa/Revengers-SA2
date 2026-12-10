@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import AuthContext, require_setter_ctx
 from app.database import get_db
-from app.models import AuditLog, Question, Setter, Topic
+from app.models import AuditLog, Exam, Paper, PaperQuestion, Question, Setter, Topic
 from app.services.rbac_service import record_audit_log
 from app.services.validation import normalize_content_hash
 
@@ -111,6 +111,17 @@ def setter_overview(
             .limit(10)
         ).all()
     )
+    paper_refs = db.execute(
+        select(Exam.id, Exam.code, func.count(func.distinct(Paper.id)))
+        .join(Paper, Paper.exam_id == Exam.id)
+        .join(PaperQuestion, PaperQuestion.paper_id == Paper.id)
+        .join(Question, PaperQuestion.question_id == Question.id)
+        .where(Question.setter_id == setter.id)
+        .group_by(Exam.id, Exam.code)
+        .order_by(Exam.id.desc())
+    ).all()
+    papers_referenced_count = sum(int(cnt or 0) for _, _, cnt in paper_refs)
+
     return {
         "setter": {
             "id": setter.id,
@@ -129,8 +140,13 @@ def setter_overview(
             "medium": int(stats[5] or 0),
             "hard": int(stats[6] or 0),
             "total_usage": int(stats[7] or 0),
+            "papers_referenced": papers_referenced_count,
             "target_quota": 75,
         },
+        "exam_contributions": [
+            {"exam_id": int(eid), "exam_code": ecode, "papers_referencing_questions": int(cnt or 0)}
+            for eid, ecode, cnt in paper_refs
+        ],
         "topic_breakdown": [
             {"topic_id": tid, "topic_code": tc, "topic_name": tn, "count": int(cnt)}
             for tid, tc, tn, cnt in topic_breakdown

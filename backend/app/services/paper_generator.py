@@ -149,6 +149,9 @@ def generate_papers_for_job(
     seed: int,
     paper_count: int,
     progress_callback: Callable[[int, int], None] | None = None,
+    created_by_user_id: int | None = None,
+    creator_username: str = "system-admin",
+    bank_version: str = "QB-V1",
 ) -> GenerationJob:
     """
     Execute constraint-aware paper generation for `paper_count` centres and persist
@@ -531,6 +534,10 @@ def generate_papers_for_job(
                 "mean_overlap_with_other": round(float(per_paper_mean_ov[idx]), 2),
                 "is_valid": True,
                 "validation_details": rec["validation_details"],
+                "bank_version": bank_version,
+                "lifecycle_status": "GENERATED",
+                "created_by_user_id": created_by_user_id,
+                "creator_username": creator_username,
             }
             for idx, rec in enumerate(generated_records)
         ]
@@ -623,8 +630,18 @@ def generate_papers_for_job(
             "topic_balance": topic_usage_balance,
         }
 
+        from app.services.paper_pipeline import enqueue_paper_batch_outbox
+
         exam.status = "completed"
         exam.active_job_id = job.id
+        enqueue_paper_batch_outbox(
+            db,
+            job=job,
+            exam=exam,
+            creator_username=creator_username,
+            created_by_user_id=created_by_user_id,
+            bank_version=bank_version,
+        )
         db.commit()
         db.refresh(job)
         return job

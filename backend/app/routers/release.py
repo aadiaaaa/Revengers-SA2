@@ -15,6 +15,9 @@ from app.models import (
     Centre,
     CentreKeyEnvelope,
     CentreReleaseEvent,
+    Exam,
+    GenerationOutbox,
+    Paper,
     ReleaseCertificate,
     ReleaseRequest,
     ReleaseToken,
@@ -30,6 +33,7 @@ from app.schemas import (
     CentreUnlockReceiptOut,
     CentreUnlockRequest,
     CreateReleaseRequestIn,
+    PaperLifecycleSummaryOut,
     PrestageOfflineRequest,
     PrestageOfflineResponse,
     PublicVerificationKeyOut,
@@ -451,15 +455,19 @@ def get_centre_release_dashboard(
         ).all():
             tokens_by_centre[tk.centre_id] = tk
 
-    replayed_centres = set(db.scalars(select(TokenReplayRecord.centre_id)).all())
+    token_ids = [tk.id for tk in tokens_by_centre.values()]
+    replayed_token_ids = (
+        set(db.scalars(select(TokenReplayRecord.token_id).where(TokenReplayRecord.token_id.in_(token_ids))).all())
+        if token_ids
+        else set()
+    )
 
-    # Latest event per centre
+    # Latest event per centre (scoped to active request if selected)
     latest_event_by_centre: dict[int, CentreReleaseEvent] = {}
-    events = db.scalars(
-        select(CentreReleaseEvent)
-        .where(CentreReleaseEvent.centre_id.is_not(None))
-        .order_by(CentreReleaseEvent.id.desc())
-    ).all()
+    ev_stmt = select(CentreReleaseEvent).where(CentreReleaseEvent.centre_id.is_not(None))
+    if target_req is not None:
+        ev_stmt = ev_stmt.where(CentreReleaseEvent.release_request_id == target_req.id)
+    events = db.scalars(ev_stmt.order_by(CentreReleaseEvent.id.desc())).all()
     for ev in events:
         if ev.centre_id is not None and ev.centre_id not in latest_event_by_centre:
             latest_event_by_centre[ev.centre_id] = ev
@@ -481,7 +489,7 @@ def get_centre_release_dashboard(
         unlocked = (
             bool(off_status["unlocked"])
             if is_offline and off_status
-            else (c.id in replayed_centres or (tk is not None and tk.status == "consumed"))
+            else bool(tk is not None and (tk.id in replayed_token_ids or tk.status == "consumed"))
         )
         if unlocked:
             unlocked_total += 1
@@ -566,7 +574,20 @@ def unlock_offline_centre_endpoint(
     except CentreUnlockError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    return CentreUnlockReceiptOut(unlocked=True, receipt=res["receipt"])
+    receipt = res["receipt"]
+    centre = db.scalar(select(Centre).where(Centre.code == centre_code))
+    if centre is not None:
+        from app.services.paper_pipeline import sync_paper_on_release
+
+        updated = sync_paper_on_release(
+            db,
+            centre_id=centre.id,
+            release_request_id=receipt.get("release_request_id"),
+        )
+        if updated:
+            db.commit()
+
+    return CentreUnlockReceiptOut(unlocked=True, receipt=receipt)
 
 
 @router.post("/online/{centre_id}/unlock", response_model=CentreUnlockReceiptOut)
@@ -604,3 +625,80 @@ def list_release_events(
         ).all()
     )
     return [ReleaseEventOut.model_validate(r) for r in rows]
+
+
+@router.get("/papers-lifecycle", response_model=PaperLifecycleSummaryOut)
+def get_papers_lifecycle_summary(
+    exam_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> PaperLifecycleSummaryOut:
+    exam = db.get(Exam, exam_id) if exam_id is not None else db.scalar(select(Exam).order_by(Exam.id.asc()).limit(1))
+    if exam is None:
+        raise HTTPException(status_code=404, detail="No examination configured.")
+
+    job_id = exam.active_job_id
+    stmt = select(Paper.lifecycle_status, func.count(Paper.id)).where(Paper.exam_id == exam.id)
+    if job_id is not None:
+        stmt = stmt.where(Paper.job_id == job_id)
+    rows = db.execute(stmt.group_by(Paper.lifecycle_status)).all()
+
+    counts = {
+        "GENERATED": 0,
+        "MERKLE_REGISTERED": 0,
+        "AWAITING_AUTHORIZATION": 0,
+        "AUTHORIZED": 0,
+        "RELEASED": 0,
+    }
+    for st, cnt in rows:
+        counts[str(st)] = int(cnt or 0)
+    total_papers = sum(counts.values())
+
+    reg = (
+        db.scalar(
+            select(AssignmentRegistry)
+            .where(AssignmentRegistry.exam_id == exam.id)
+            .order_by(AssignmentRegistry.registry_version.desc())
+            .limit(1)
+        )
+    )
+    rel_req = db.scalar(
+        select(ReleaseRequest)
+        .where(ReleaseRequest.exam_id == exam.id)
+        .order_by(ReleaseRequest.id.desc())
+        .limit(1)
+    )
+    outbox = (
+        db.scalar(
+            select(GenerationOutbox)
+            .where(GenerationOutbox.job_id == job_id)
+            .order_by(GenerationOutbox.id.desc())
+            .limit(1)
+        )
+        if job_id is not None
+        else None
+    )
+
+    merkle_count = (
+        counts["MERKLE_REGISTERED"]
+        + counts["AWAITING_AUTHORIZATION"]
+        + counts["AUTHORIZED"]
+        + counts["RELEASED"]
+    )
+    return PaperLifecycleSummaryOut(
+        exam_id=exam.id,
+        exam_code=exam.code,
+        active_job_id=job_id,
+        total_papers=total_papers,
+        lifecycle_counts=counts,
+        merkle_registered_count=merkle_count,
+        awaiting_authorization_count=counts["AWAITING_AUTHORIZATION"],
+        authorized_count=counts["AUTHORIZED"],
+        released_count=counts["RELEASED"],
+        latest_registry_id=reg.id if reg else None,
+        latest_registry_version=reg.registry_version if reg else None,
+        latest_merkle_root=reg.merkle_root if reg else None,
+        latest_release_request_id=rel_req.id if rel_req else None,
+        latest_release_status=rel_req.status if rel_req else None,
+        outbox_status=outbox.status if outbox else None,
+        outbox_error=outbox.last_error if outbox else None,
+    )

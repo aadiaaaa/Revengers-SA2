@@ -10,10 +10,28 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
-  X,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { StatusBadge } from '../components/StatusBadge';
+import { ConfirmActionDialog } from '../components/ConfirmActionDialog';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { CorbelPageHeader } from '@/components/ui/corbel-kit';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import type {
   CentrePackageRow,
   CryptoStatus,
@@ -43,6 +61,7 @@ export function PackagesPage() {
   const [busyPkgId, setBusyPkgId] = useState<number | null>(null);
 
   const [error, setError] = useState<string | null>(null);
+  const [confirmBulkOpen, setConfirmBulkOpen] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
   const [detailModal, setDetailModal] = useState<EncryptedPackageDetail | null>(null);
@@ -189,56 +208,53 @@ export function PackagesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Cryptographic Paper Packages
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Centre-isolated AES-256-GCM encryption (HKDF-SHA256), separated answer keys, and Ed25519-signed manifests.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleViewPublicKey()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-          >
-            <KeyRound className="h-3.5 w-3.5" />
-            Public Verification Key
-          </button>
-          <button
-            type="button"
-            disabled={bulkVerifying || !statusSummary || statusSummary.encrypted_count === 0}
-            onClick={() => void handleVerifyAll()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            {bulkVerifying ? 'Verifying All...' : 'Verify All Integrity'}
-          </button>
-          <button
-            type="button"
-            disabled={bulkEncrypting || !statusSummary || statusSummary.total_papers === 0}
-            onClick={() => void handleGenerateAll()}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#0D1B2A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#192D45] disabled:opacity-50 cursor-pointer"
-          >
-            <Lock className="h-3.5 w-3.5" />
-            {bulkEncrypting
-              ? 'Encrypting All Centres...'
-              : `Generate Packages for All Centres (${statusSummary?.total_papers ?? 0})`}
-          </button>
-        </div>
-      </div>
+      <CorbelPageHeader
+        eyebrow="Centre Package Vault"
+        title="Cryptographic Paper Packages"
+        description="Centre-isolated AES-256-GCM encryption (HKDF-SHA256), separated answer keys, and Ed25519-signed manifests."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => void handleViewPublicKey()}
+              className="gp-btn-secondary px-3 py-2 text-xs cursor-pointer"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              Public Verification Key
+            </button>
+            <button
+              type="button"
+              disabled={bulkVerifying || !statusSummary || statusSummary.encrypted_count === 0}
+              onClick={() => void handleVerifyAll()}
+              className="gp-btn-secondary px-3 py-2 text-xs cursor-pointer"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {bulkVerifying ? 'Verifying All...' : 'Verify All Integrity'}
+            </button>
+            <button
+              type="button"
+              disabled={bulkEncrypting || !statusSummary || statusSummary.total_papers === 0}
+              onClick={() => setConfirmBulkOpen(true)}
+              className="gp-btn-primary px-3.5 py-2 text-xs cursor-pointer"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              {bulkEncrypting
+                ? 'Encrypting All Centres...'
+                : `Generate Packages for All Centres (${statusSummary?.total_papers ?? 0})`}
+            </button>
+          </>
+        }
+      />
 
       {error && (
-        <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
       {bannerMsg && (
-        <div className="flex items-start gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+        <div className="flex items-start gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
           <span>{bannerMsg}</span>
         </div>
       )}
@@ -246,13 +262,21 @@ export function PackagesPage() {
       {/* 4-Column Vault Status Strip */}
       {statusSummary && (
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Cryptographic Vault Metrics">
-          <div className="rounded-lg border border-[#E2E8F0] bg-white p-4">
-            <div className="text-xs font-medium text-slate-500">Encrypted Packages</div>
+          <div className="gp-card p-4">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Encrypted Packages</div>
             <div className="mt-1.5 flex items-baseline justify-between">
-              <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+              <span className="font-mono text-2xl font-semibold text-foreground tabular-nums">
                 {statusSummary.encrypted_count} / {statusSummary.total_papers}
               </span>
               <StatusBadge
+                size="sm"
+                status={
+                  statusSummary.total_papers > 0 && statusSummary.encrypted_count === statusSummary.total_papers
+                    ? 'success'
+                    : statusSummary.encrypted_count === 0
+                      ? 'expired'
+                      : 'in_progress'
+                }
                 label={
                   statusSummary.total_papers > 0 && statusSummary.encrypted_count === statusSummary.total_papers
                     ? 'Encrypted'
@@ -260,59 +284,52 @@ export function PackagesPage() {
                       ? 'Not Generated'
                       : 'Partial'
                 }
-                tone={
-                  statusSummary.total_papers > 0 && statusSummary.encrypted_count === statusSummary.total_papers
-                    ? 'pass'
-                    : statusSummary.encrypted_count === 0
-                      ? 'neutral'
-                      : 'warn'
-                }
               />
             </div>
-            <div className="mt-2 font-mono text-[11px] text-slate-500">
+            <div className="mt-2 font-mono text-[11px] text-muted-foreground">
               {statusSummary.provider_metadata.encryption_algorithm} · {statusSummary.provider_metadata.kdf_algorithm}
             </div>
           </div>
 
-          <div className="rounded-lg border border-[#E2E8F0] bg-white p-4">
-            <div className="text-xs font-medium text-slate-500">Manifest Signatures</div>
+          <div className="gp-card p-4">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Manifest Signatures</div>
             <div className="mt-1.5 flex items-baseline justify-between">
-              <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+              <span className="font-mono text-2xl font-semibold text-foreground tabular-nums">
                 {statusSummary.signature_verified_count}
               </span>
-              <span className="font-mono text-xs text-slate-500">Ed25519</span>
+              <span className="font-mono text-xs text-muted-foreground">Ed25519</span>
             </div>
-            <div className="mt-2 truncate font-mono text-[11px] text-slate-500">
+            <div className="mt-2 truncate font-mono text-[11px] text-muted-foreground">
               Key ID: {statusSummary.provider_metadata.active_signing_key_id}
             </div>
           </div>
 
-          <div className="rounded-lg border border-[#E2E8F0] bg-white p-4">
-            <div className="text-xs font-medium text-slate-500">Package Integrity</div>
+          <div className="gp-card p-4">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Package Integrity</div>
             <div className="mt-1.5 flex items-baseline justify-between">
-              <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+              <span className="font-mono text-2xl font-semibold text-foreground tabular-nums">
                 {statusSummary.integrity_verified_count}
               </span>
               {statusSummary.verification_failed_count > 0 ? (
-                <StatusBadge label={`${statusSummary.verification_failed_count} Failed`} tone="fail" />
+                <StatusBadge size="sm" status="failed" label={`${statusSummary.verification_failed_count} Failed`} />
               ) : (
-                <StatusBadge label="0 Tamper Alerts" tone="pass" />
+                <StatusBadge size="sm" status="success" label="0 Tamper Alerts" />
               )}
             </div>
-            <div className="mt-2 font-mono text-[11px] text-slate-500">
+            <div className="mt-2 font-mono text-[11px] text-muted-foreground">
               SHA-256 + AAD Context Bound
             </div>
           </div>
 
-          <div className="rounded-lg border border-[#E2E8F0] bg-white p-4">
-            <div className="text-xs font-medium text-slate-500">Release Custody State</div>
+          <div className="gp-card p-4">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Release Custody State</div>
             <div className="mt-1.5 flex items-center justify-between">
-              <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+              <span className="font-mono text-2xl font-semibold text-foreground tabular-nums">
                 {statusSummary.locked_count} Locked
               </span>
-              <StatusBadge label="Locked — Awaiting Authorized Release" tone="warn" />
+              <StatusBadge size="sm" status="pending" label="Locked — Awaiting Authorized Release" />
             </div>
-            <div className="mt-2 text-[11px] text-slate-500">
+            <div className="mt-2 text-[11px] text-muted-foreground">
               {statusSummary.provider_metadata.is_hardware_kms
                 ? 'HSM / KMS Provider'
                 : 'Dev Env Key Provider (Non-HSM)'}
@@ -322,9 +339,9 @@ export function PackagesPage() {
       )}
 
       {/* Filter & Job Selector */}
-      <div className="grid grid-cols-1 gap-3 rounded-lg border border-[#E2E8F0] bg-white p-3.5 md:grid-cols-12">
+      <div className="gp-card grid grid-cols-1 gap-3 p-3.5 md:grid-cols-12">
         <div className="relative md:col-span-5">
-          <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+          <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-muted-foreground" />
           <input
             type="search"
             value={search}
@@ -333,7 +350,7 @@ export function PackagesPage() {
               setPage(1);
             }}
             placeholder="Search centre code (CTR-001), city, or paper code..."
-            className="w-full rounded-md border border-slate-300 py-1.5 pr-3 pl-9 text-sm focus:border-blue-600 focus:outline-none"
+            className="gp-input w-full py-1.5 pr-3 pl-9 text-sm"
           />
         </div>
         <select
@@ -343,7 +360,7 @@ export function PackagesPage() {
             setPage(1);
           }}
           aria-label="Filter by package protection status"
-          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm md:col-span-3"
+          className="gp-input px-3 py-1.5 text-sm md:col-span-3"
         >
           <option value="">All Statuses</option>
           <option value="not_generated">Not Generated</option>
@@ -359,7 +376,7 @@ export function PackagesPage() {
               setPage(1);
             }}
             aria-label="Select Paper Factory job"
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs md:col-span-3"
+            className="gp-input px-3 py-1.5 font-mono text-xs md:col-span-3"
           >
             {jobs.map((j) => (
               <option key={j.id} value={j.id}>
@@ -371,7 +388,7 @@ export function PackagesPage() {
         <button
           type="button"
           onClick={() => void loadData()}
-          className="inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 md:col-span-1 cursor-pointer"
+          className="gp-btn-secondary px-3 py-1.5 text-xs md:col-span-1 cursor-pointer"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Sync
@@ -379,331 +396,342 @@ export function PackagesPage() {
       </div>
 
       {/* Packages Table */}
-      <div className="overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50 font-semibold text-slate-600">
-              <tr>
-                <th className="px-4 py-3">Centre</th>
-                <th className="px-4 py-3">Exam / Paper</th>
-                <th className="px-4 py-3 text-right">Ver</th>
-                <th className="px-4 py-3">Encryption</th>
-                <th className="px-4 py-3">Manifest Signature</th>
-                <th className="px-4 py-3">Integrity</th>
-                <th className="px-4 py-3">Release Custody</th>
-                <th className="px-4 py-3">Created</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
-                    Loading cryptographic package status...
-                  </td>
-                </tr>
-              ) : rows.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
-                    No generated centre papers available. Run Paper Factory first.
-                  </td>
-                </tr>
-              ) : (
-                rows.map((r) => {
-                  const hasPkg = r.package_id !== null;
-                  return (
-                    <tr key={r.paper_id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3">
-                        <div className="font-mono font-semibold text-slate-900">
-                          {r.centre_code}{' '}
-                          <span className="font-normal text-slate-400">(ID {r.centre_id})</span>
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {r.centre_city} · {r.centre_region}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-mono text-slate-800">
-                          {r.exam_code} <span className="text-slate-400">(#{r.exam_id})</span>
-                        </div>
-                        <Link
-                          to={`/papers/${r.paper_id}`}
-                          className="font-mono text-[11px] text-blue-700 hover:underline"
-                        >
-                          Paper #{r.paper_id} · {r.paper_code}
-                        </Link>
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums">
-                        {r.package_version ? `v${r.package_version}` : '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge
-                          label={r.encryption_status === 'encrypted' ? 'Encrypted' : 'Not Generated'}
-                          tone={r.encryption_status === 'encrypted' ? 'pass' : 'neutral'}
-                        />
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge
-                          label={
-                            r.signature_status === 'verified'
-                              ? 'Signature Verified'
-                              : r.signature_status === 'invalid'
-                                ? 'Verification Failed'
-                                : 'Not Generated'
-                          }
-                          tone={
-                            r.signature_status === 'verified'
-                              ? 'pass'
-                              : r.signature_status === 'invalid'
-                                ? 'fail'
-                                : 'neutral'
-                          }
-                        />
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge
-                          label={
-                            r.integrity_status === 'verified'
-                              ? 'Integrity Verified'
-                              : r.integrity_status === 'failed'
-                                ? 'Verification Failed'
-                                : 'Not Generated'
-                          }
-                          tone={
-                            r.integrity_status === 'verified'
-                              ? 'pass'
-                              : r.integrity_status === 'failed'
-                                ? 'fail'
-                                : 'neutral'
-                          }
-                        />
-                      </td>
-                      <td className="px-4 py-3">
-                        {r.release_status === 'locked' ? (
-                          <StatusBadge label="Locked — Awaiting Authorized Release" tone="warn" />
+      <div className="gp-card overflow-hidden">
+        <Table containerClassName="max-h-[600px] overflow-y-auto" className="text-xs">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Centre</TableHead>
+              <TableHead>Exam / Paper</TableHead>
+              <TableHead className="text-right">Ver</TableHead>
+              <TableHead>Encryption</TableHead>
+              <TableHead>Manifest Signature</TableHead>
+              <TableHead>Integrity</TableHead>
+              <TableHead>Release Custody</TableHead>
+              <TableHead>Created</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading ? (
+              <TableRow>
+                <TableCell colSpan={9} className="px-4 py-10 text-center text-muted-foreground">
+                  Loading cryptographic package status...
+                </TableCell>
+              </TableRow>
+            ) : rows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={9} className="px-4 py-10 text-center text-muted-foreground">
+                  No generated centre papers available. Run Paper Factory first.
+                </TableCell>
+              </TableRow>
+            ) : (
+              rows.map((r) => {
+                const hasPkg = r.package_id !== null;
+                return (
+                  <TableRow key={r.paper_id}>
+                    <TableCell>
+                      <div className="font-mono font-semibold text-foreground">
+                        {r.centre_code}{' '}
+                        <span className="font-normal text-muted-foreground">(ID {r.centre_id})</span>
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {r.centre_city} · {r.centre_region}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="font-mono text-foreground">
+                        {r.exam_code} <span className="text-muted-foreground">(#{r.exam_id})</span>
+                      </div>
+                      <Link
+                        to={`/admin/papers/${r.paper_id}`}
+                        className="font-mono text-[11px] text-[var(--chart-2)] hover:underline"
+                      >
+                        Paper #{r.paper_id} · {r.paper_code}
+                      </Link>
+                    </TableCell>
+                    <TableCell className="text-right font-mono tabular-nums">
+                      {r.package_version ? `v${r.package_version}` : '—'}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        size="sm"
+                        status={r.encryption_status === 'encrypted' ? 'success' : 'expired'}
+                        label={r.encryption_status === 'encrypted' ? 'Encrypted' : 'Not Generated'}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        size="sm"
+                        status={
+                          r.signature_status === 'verified'
+                            ? 'success'
+                            : r.signature_status === 'invalid'
+                              ? 'failed'
+                              : 'expired'
+                        }
+                        label={
+                          r.signature_status === 'verified'
+                            ? 'Signature Verified'
+                            : r.signature_status === 'invalid'
+                              ? 'Verification Failed'
+                              : 'Not Generated'
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        size="sm"
+                        status={
+                          r.integrity_status === 'verified'
+                            ? 'success'
+                            : r.integrity_status === 'failed'
+                              ? 'failed'
+                              : 'expired'
+                        }
+                        label={
+                          r.integrity_status === 'verified'
+                            ? 'Integrity Verified'
+                            : r.integrity_status === 'failed'
+                              ? 'Verification Failed'
+                              : 'Not Generated'
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
+                      {r.release_status === 'locked' ? (
+                        <StatusBadge size="sm" status="pending" label="Locked — Awaiting Authorized Release" />
+                      ) : (
+                        <StatusBadge size="sm" status="expired" label="Not Generated" />
+                      )}
+                    </TableCell>
+                    <TableCell className="font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+                      {r.created_at ? new Date(r.created_at).toLocaleString() : '—'}
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        {!hasPkg ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busyPaperId === r.paper_id}
+                            onClick={() => void handleGenerateSingle(r.paper_id)}
+                          >
+                            {busyPaperId === r.paper_id ? 'Encrypting...' : 'Generate Package'}
+                          </Button>
                         ) : (
-                          <StatusBadge label="Not Generated" tone="neutral" />
-                        )}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                        {r.created_at ? new Date(r.created_at).toLocaleString() : '—'}
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          {!hasPkg ? (
-                            <button
-                              type="button"
-                              disabled={busyPaperId === r.paper_id}
-                              onClick={() => void handleGenerateSingle(r.paper_id)}
-                              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={busyPkgId === r.package_id}
+                              onClick={() => r.package_id && void handleVerifySingle(r.package_id)}
                             >
-                              {busyPaperId === r.paper_id ? 'Encrypting...' : 'Generate Package'}
-                            </button>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                disabled={busyPkgId === r.package_id}
-                                onClick={() => r.package_id && void handleVerifySingle(r.package_id)}
-                                className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-                              >
-                                {busyPkgId === r.package_id ? 'Checking...' : 'Verify Integrity'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => r.package_id && void handleViewMetadata(r.package_id)}
-                                className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-800 hover:bg-blue-100 cursor-pointer"
-                              >
-                                <Eye className="h-3 w-3" />
-                                Metadata
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="flex items-center justify-between border-t border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
-          <div className="tabular-nums">
-            Page <span className="font-mono font-semibold">{page}</span> of{' '}
-            <span className="font-mono font-semibold">{totalPages}</span> ({total.toLocaleString()} centres)
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Prev
-            </button>
-            <button
-              type="button"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-            >
-              Next
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
+                              {busyPkgId === r.package_id ? 'Checking...' : 'Verify Integrity'}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => r.package_id && void handleViewMetadata(r.package_id)}
+                              className="border border-border bg-accent text-foreground hover:bg-accent/80"
+                            >
+                              <Eye className="h-3 w-3" />
+                              Metadata
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+          <TableFooter>
+            <TableRow className="hover:bg-transparent">
+              <TableCell colSpan={9} className="px-4 py-3 text-xs font-normal text-muted-foreground">
+                <div className="flex items-center justify-between">
+                  <div className="tabular-nums">
+                    Page <span className="font-mono font-semibold text-foreground">{page}</span> of{' '}
+                    <span className="font-mono font-semibold text-foreground">{totalPages}</span> ({total.toLocaleString()} centres)
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      Prev
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    >
+                      Next
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              </TableCell>
+            </TableRow>
+          </TableFooter>
+        </Table>
       </div>
 
       {/* Package Metadata & Audit Modal */}
-      {detailModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true">
-          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-slate-200 bg-white p-6 shadow-xl">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
-              <div>
-                <div className="font-mono text-xs font-semibold text-blue-800">{detailModal.package_code}</div>
-                <h2 className="mt-0.5 text-lg font-semibold text-slate-900">
+      <Dialog open={Boolean(detailModal)} onOpenChange={(open) => !open && setDetailModal(null)}>
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+          {detailModal && (
+            <>
+              <DialogHeader className="border-b border-border pb-4">
+                <div className="font-mono text-xs font-semibold text-[var(--chart-2)]">{detailModal.package_code}</div>
+                <DialogTitle>
                   {detailModal.centre_code} — {detailModal.centre_name}
-                </h2>
-                <div className="mt-1.5 flex flex-wrap gap-2">
-                  <StatusBadge label="Encrypted" tone="pass" />
-                  <StatusBadge
-                    label={detailModal.signature_status === 'verified' ? 'Signature Verified' : 'Signature Invalid'}
-                    tone={detailModal.signature_status === 'verified' ? 'pass' : 'fail'}
-                  />
-                  <StatusBadge
-                    label={detailModal.integrity_status === 'verified' ? 'Integrity Verified' : 'Verification Failed'}
-                    tone={detailModal.integrity_status === 'verified' ? 'pass' : 'fail'}
-                  />
-                  <StatusBadge label="Locked — Awaiting Authorized Release" tone="warn" />
+                </DialogTitle>
+                <DialogDescription asChild>
+                  <div className="mt-1.5 flex flex-wrap gap-2">
+                    <StatusBadge size="sm" status="success" label="Encrypted" />
+                    <StatusBadge
+                      size="sm"
+                      status={detailModal.signature_status === 'verified' ? 'success' : 'failed'}
+                      label={detailModal.signature_status === 'verified' ? 'Signature Verified' : 'Signature Invalid'}
+                    />
+                    <StatusBadge
+                      size="sm"
+                      status={detailModal.integrity_status === 'verified' ? 'success' : 'failed'}
+                      label={detailModal.integrity_status === 'verified' ? 'Integrity Verified' : 'Verification Failed'}
+                    />
+                    <StatusBadge size="sm" status="pending" label="Locked — Awaiting Authorized Release" />
+                  </div>
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-5 text-xs">
+                <dl className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/60 p-4 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-muted-foreground">Algorithms</dt>
+                    <dd className="mt-0.5 font-mono font-semibold text-foreground">
+                      {detailModal.algorithm} · {detailModal.kdf_algorithm} · {detailModal.signature_algorithm}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Signing Key ID</dt>
+                    <dd className="mt-0.5 font-mono font-semibold text-foreground">{detailModal.signing_key_id}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Questions Nonce (96-bit)</dt>
+                    <dd className="mt-0.5 font-mono text-foreground/90">{detailModal.questions_nonce_b64}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Answer Key Nonce (96-bit)</dt>
+                    <dd className="mt-0.5 font-mono text-foreground/90">{detailModal.answer_key_nonce_b64}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-muted-foreground">Question-Set SHA-256</dt>
+                    <dd className="mt-0.5 break-all font-mono text-foreground/90">{detailModal.question_set_hash}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-muted-foreground">Encrypted Questions Payload SHA-256</dt>
+                    <dd className="mt-0.5 break-all font-mono text-foreground/90">{detailModal.encrypted_questions_hash}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-muted-foreground">Encrypted Answer-Key Payload SHA-256</dt>
+                    <dd className="mt-0.5 break-all font-mono text-foreground/90">{detailModal.encrypted_answer_key_hash}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-muted-foreground">Final Package Archive SHA-256</dt>
+                    <dd className="mt-0.5 break-all font-mono text-foreground/90">{detailModal.package_hash}</dd>
+                  </div>
+                </dl>
+
+                <div>
+                  <h3 className="mb-1.5 font-semibold text-foreground">Signed Canonical Manifest</h3>
+                  <pre className="max-h-52 overflow-auto rounded-lg border border-border bg-muted p-3 font-mono text-[11px] text-foreground">
+                    {JSON.stringify(detailModal.manifest_json, null, 2)}
+                  </pre>
+                </div>
+
+                <div>
+                  <h3 className="mb-1.5 font-semibold text-foreground">Ed25519 Manifest Signature (Base64)</h3>
+                  <div className="break-all rounded-lg border border-border bg-muted/60 p-2.5 font-mono text-[11px] text-foreground/90">
+                    {detailModal.manifest_signature_b64}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="mb-1.5 font-semibold text-foreground">Custody &amp; Integrity Audit Events</h3>
+                  <div className="overflow-hidden rounded-lg border border-border">
+                    <Table className="text-xs">
+                      <TableHeader>
+                        <TableRow className="hover:bg-transparent">
+                          <TableHead className="h-9 px-3 py-2">Event</TableHead>
+                          <TableHead className="h-9 px-3 py-2">Outcome</TableHead>
+                          <TableHead className="h-9 px-3 py-2">Timestamp</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody className="font-mono">
+                        {detailModal.audit_logs.map((log) => (
+                          <TableRow key={log.id}>
+                            <TableCell className="px-3 py-2 text-foreground">{log.event_type}</TableCell>
+                            <TableCell className="px-3 py-2">
+                              <StatusBadge
+                                size="sm"
+                                status={log.outcome === 'success' ? 'success' : 'failed'}
+                                label={log.outcome}
+                              />
+                            </TableCell>
+                            <TableCell className="px-3 py-2 text-muted-foreground">
+                              {new Date(log.created_at).toLocaleString()}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setDetailModal(null)}
-                className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-                aria-label="Close package metadata modal"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-5 text-xs">
-              <dl className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
-                <div>
-                  <dt className="text-slate-500">Algorithms</dt>
-                  <dd className="mt-0.5 font-mono font-semibold text-slate-900">
-                    {detailModal.algorithm} · {detailModal.kdf_algorithm} · {detailModal.signature_algorithm}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Signing Key ID</dt>
-                  <dd className="mt-0.5 font-mono font-semibold text-slate-900">{detailModal.signing_key_id}</dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Questions Nonce (96-bit)</dt>
-                  <dd className="mt-0.5 font-mono text-slate-800">{detailModal.questions_nonce_b64}</dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Answer Key Nonce (96-bit)</dt>
-                  <dd className="mt-0.5 font-mono text-slate-800">{detailModal.answer_key_nonce_b64}</dd>
-                </div>
-                <div className="sm:col-span-2">
-                  <dt className="text-slate-500">Question-Set SHA-256</dt>
-                  <dd className="mt-0.5 break-all font-mono text-slate-800">{detailModal.question_set_hash}</dd>
-                </div>
-                <div className="sm:col-span-2">
-                  <dt className="text-slate-500">Encrypted Questions Payload SHA-256</dt>
-                  <dd className="mt-0.5 break-all font-mono text-slate-800">{detailModal.encrypted_questions_hash}</dd>
-                </div>
-                <div className="sm:col-span-2">
-                  <dt className="text-slate-500">Encrypted Answer-Key Payload SHA-256</dt>
-                  <dd className="mt-0.5 break-all font-mono text-slate-800">{detailModal.encrypted_answer_key_hash}</dd>
-                </div>
-                <div className="sm:col-span-2">
-                  <dt className="text-slate-500">Final Package Archive SHA-256</dt>
-                  <dd className="mt-0.5 break-all font-mono text-slate-800">{detailModal.package_hash}</dd>
-                </div>
-              </dl>
-
-              <div>
-                <h3 className="mb-1.5 font-semibold text-slate-900">Signed Canonical Manifest</h3>
-                <pre className="max-h-52 overflow-auto rounded border border-slate-200 bg-slate-900 p-3 font-mono text-[11px] text-slate-100">
-                  {JSON.stringify(detailModal.manifest_json, null, 2)}
-                </pre>
-              </div>
-
-              <div>
-                <h3 className="mb-1.5 font-semibold text-slate-900">Ed25519 Manifest Signature (Base64)</h3>
-                <div className="break-all rounded border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11px] text-slate-800">
-                  {detailModal.manifest_signature_b64}
-                </div>
-              </div>
-
-              <div>
-                <h3 className="mb-1.5 font-semibold text-slate-900">Custody &amp; Integrity Audit Events</h3>
-                <div className="overflow-hidden rounded border border-slate-200">
-                  <table className="min-w-full divide-y divide-slate-200">
-                    <thead className="bg-slate-50 text-slate-600">
-                      <tr>
-                        <th className="px-3 py-2 text-left">Event</th>
-                        <th className="px-3 py-2 text-left">Outcome</th>
-                        <th className="px-3 py-2 text-left">Timestamp</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 font-mono">
-                      {detailModal.audit_logs.map((log) => (
-                        <tr key={log.id}>
-                          <td className="px-3 py-2 text-slate-800">{log.event_type}</td>
-                          <td className="px-3 py-2">
-                            <StatusBadge label={log.outcome} tone={log.outcome === 'success' ? 'pass' : 'fail'} />
-                          </td>
-                          <td className="px-3 py-2 text-slate-500">
-                            {new Date(log.created_at).toLocaleString()}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Public Verification Key Modal */}
-      {pubKeyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-lg rounded-lg border border-slate-200 bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-slate-900">
-                Centre Public Verification Key ({pubKeyModal.signature_algorithm})
-              </h2>
-              <button
-                type="button"
-                onClick={() => setPubKeyModal(null)}
-                className="rounded p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
-                aria-label="Close public key modal"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="mt-2 text-xs text-slate-600">
-              Distribute this public Ed25519 key to examination centres to verify manifest authenticity.
-              Private signing keys and HKDF master secrets never leave the secure backend key provider.
-            </p>
-            <div className="mt-3 font-mono text-xs text-slate-700">
-              Key ID: <strong>{pubKeyModal.signing_key_id}</strong>
-            </div>
-            <pre className="mt-2 overflow-x-auto rounded border border-slate-200 bg-slate-900 p-3 font-mono text-[11px] text-emerald-300">
-              {pubKeyModal.public_key_pem}
-            </pre>
-          </div>
-        </div>
-      )}
+      <Dialog open={Boolean(pubKeyModal)} onOpenChange={(open) => !open && setPubKeyModal(null)}>
+        <DialogContent className="max-w-lg">
+          {pubKeyModal && (
+            <>
+              <DialogHeader>
+                <DialogTitle>
+                  Centre Public Verification Key ({pubKeyModal.signature_algorithm})
+                </DialogTitle>
+                <DialogDescription>
+                  Distribute this public Ed25519 key to examination centres to verify manifest authenticity.
+                  Private signing keys and HKDF master secrets never leave the secure backend key provider.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="font-mono text-xs text-foreground/90">
+                Key ID: <strong>{pubKeyModal.signing_key_id}</strong>
+              </div>
+              <pre className="overflow-x-auto rounded-lg border border-border bg-muted p-3 font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+                {pubKeyModal.public_key_pem}
+              </pre>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmActionDialog
+        open={confirmBulkOpen}
+        onOpenChange={setConfirmBulkOpen}
+        title="Encrypt packages for all centres?"
+        description={`This bulk cryptographic operation will encrypt question and answer-key payloads via AES-256-GCM and sign Ed25519 manifests for ${statusSummary?.total_papers ?? 0} papers.`}
+        confirmLabel="Generate Encrypted Packages"
+        busy={bulkEncrypting}
+        onConfirm={handleGenerateAll}
+      />
     </div>
   );
 }

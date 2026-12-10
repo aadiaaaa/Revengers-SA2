@@ -46,6 +46,11 @@ export class ApiError extends Error {
   }
 }
 
+function adminHeader(adminToken?: string): Record<string, string> {
+  const trimmed = adminToken?.trim();
+  return trimmed ? { 'X-Admin-Token': trimmed } : {};
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const isFormData = init?.body instanceof FormData;
   const sessionTok = getStoredAccessToken();
@@ -193,8 +198,17 @@ export const api = {
       `/factory/seed-benchmark?reset=${reset}`,
       { method: 'POST' }
     ),
-  generatePapers: (body: { exam_id: number; seed: number; paper_count?: number; run_async?: boolean }) =>
+  generatePapers: (body: {
+    exam_id: number;
+    seed: number;
+    paper_count?: number;
+    run_async?: boolean;
+    auto_integrate?: boolean;
+    bank_version?: string;
+  }) =>
     request<GenerationJob>('/factory/generate', { method: 'POST', body: JSON.stringify(body) }),
+  propagateJob: (jobId: number) =>
+    request<GenerationJob>(`/factory/jobs/${jobId}/propagate`, { method: 'POST' }),
   listJobs: (examId?: number) =>
     request<GenerationJob[]>(`/factory/jobs${examId ? `?exam_id=${examId}` : ''}`),
   getJob: (jobId: number) => request<GenerationJob>(`/factory/jobs/${jobId}`),
@@ -257,11 +271,11 @@ export const api = {
       correction_reason?: string;
       initiated_by?: string;
     },
-    adminToken: string
+    adminToken?: string
   ) =>
     request<AssignmentRegistry>('/registry', {
       method: 'POST',
-      headers: { 'X-Admin-Token': adminToken },
+      headers: adminHeader(adminToken),
       body: JSON.stringify(body),
     }),
   listRegistryLeaves: (registryId: number, params: { search?: string; page?: number; page_size?: number }) => {
@@ -291,15 +305,15 @@ export const api = {
 
   // Feature 4: Trustee Release Authorization & Offline Centre Unlocking
   listTrustees: () => request<Trustee[]>('/release/trustees'),
-  bootstrapTrustees: (adminToken: string) =>
+  bootstrapTrustees: (adminToken?: string) =>
     request<Trustee[]>('/release/trustees/bootstrap', {
       method: 'POST',
-      headers: { 'X-Admin-Token': adminToken },
+      headers: adminHeader(adminToken),
     }),
-  revokeTrustee: (trusteeId: number, adminToken: string) =>
+  revokeTrustee: (trusteeId: number, adminToken?: string) =>
     request<Trustee>(`/release/trustees/${trusteeId}/revoke`, {
       method: 'POST',
-      headers: { 'X-Admin-Token': adminToken },
+      headers: adminHeader(adminToken),
     }),
   listReleaseRequests: (examId?: number) =>
     request<ReleaseRequest[]>(`/release/requests${examId ? `?exam_id=${examId}` : ''}`),
@@ -312,32 +326,32 @@ export const api = {
       window_minutes: number;
       initiated_by: string;
     },
-    adminToken: string
+    adminToken?: string
   ) =>
     request<ReleaseRequest>('/release/requests', {
       method: 'POST',
-      headers: { 'X-Admin-Token': adminToken },
+      headers: adminHeader(adminToken),
       body: JSON.stringify(body),
     }),
-  devSignTrusteeApproval: (requestId: number, trusteeId: number, adminToken: string) =>
+  devSignTrusteeApproval: (requestId: number, trusteeId: number, adminToken?: string) =>
     request<TrusteeApproval>(`/release/requests/${requestId}/trustee-sign/${trusteeId}`, {
       method: 'POST',
-      headers: { 'X-Admin-Token': adminToken },
+      headers: adminHeader(adminToken),
     }),
-  authorizeReleaseRequest: (requestId: number, adminToken: string) =>
+  authorizeReleaseRequest: (requestId: number, adminToken?: string) =>
     request<{ certificate: ReleaseCertificate; tokens_issued: number; max_token_bytes: number }>(
       `/release/requests/${requestId}/authorize`,
-      { method: 'POST', headers: { 'X-Admin-Token': adminToken } }
+      { method: 'POST', headers: adminHeader(adminToken) }
     ),
-  revokeReleaseRequest: (requestId: number, reason: string, adminToken: string) =>
+  revokeReleaseRequest: (requestId: number, reason: string, adminToken?: string) =>
     request<ReleaseRequest>(
       `/release/requests/${requestId}/revoke?reason=${encodeURIComponent(reason)}`,
-      { method: 'POST', headers: { 'X-Admin-Token': adminToken } }
+      { method: 'POST', headers: adminHeader(adminToken) }
     ),
-  prestageOfflineCentres: (body: { exam_id?: number; registry_id?: number }, adminToken: string) =>
+  prestageOfflineCentres: (body: { exam_id?: number; registry_id?: number }, adminToken?: string) =>
     request<{ registry_id: number; registry_version: number; offline_centres_prestaged: number }>(
       '/release/offline/prestage',
-      { method: 'POST', headers: { 'X-Admin-Token': adminToken }, body: JSON.stringify(body) }
+      { method: 'POST', headers: adminHeader(adminToken), body: JSON.stringify(body) }
     ),
   listReleaseTokens: (
     requestId: number,
@@ -367,4 +381,8 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ token_b64: tokenB64 }) }
     ),
   listReleaseEvents: (limit = 30) => request<ReleaseEvent[]>(`/release/events?limit=${limit}`),
+  getPaperLifecycleSummary: (examId?: number) =>
+    request<import('../types/api').PaperLifecycleSummary>(
+      `/release/papers-lifecycle${examId ? `?exam_id=${examId}` : ''}`,
+    ),
 };

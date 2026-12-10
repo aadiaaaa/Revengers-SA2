@@ -146,7 +146,13 @@ def _ensure_500_papers_exist(admin_client) -> int:
     exams = admin_client.get("/api/exams").json()
     gen = admin_client.post(
         "/api/factory/generate",
-        json={"exam_id": exams[0]["id"], "seed": 202601, "paper_count": 500, "run_async": False},
+        json={
+            "exam_id": exams[0]["id"],
+            "seed": 202601,
+            "paper_count": 500,
+            "run_async": False,
+            "auto_integrate": False,
+        },
     )
     assert gen.status_code == 201, gen.text
     return gen.json()["id"]

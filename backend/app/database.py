@@ -5,9 +5,10 @@ import logging
 from pathlib import Path
 from typing import Any, Generator
 
+from alembic import command
 from alembic.config import Config as AlembicConfig
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, pool, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -26,6 +27,73 @@ _engine: Engine | None = None
 _SessionLocal: sessionmaker[Session] | None = None
 _db_lifecycle_state: str = "starting"
 _db_lifecycle_detail: str | None = None
+
+MIGRATION_ADVISORY_LOCK_ID = 884210091
+
+
+def get_alembic_config(database_url: str | None = None) -> AlembicConfig:
+    alembic_cfg = AlembicConfig(str(BACKEND_DIR / "alembic.ini"))
+    alembic_cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    if database_url:
+        alembic_cfg.set_main_option("sqlalchemy.url", database_url)
+    return alembic_cfg
+
+
+def _read_current_db_heads(conn) -> set[str]:
+    has_table = conn.execute(
+        text(
+            "SELECT EXISTS (SELECT 1 FROM information_schema.tables "
+            "WHERE table_schema = current_schema() AND table_name = 'alembic_version')"
+        )
+    ).scalar_one()
+    if not has_table:
+        return set()
+    rows = conn.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
+    return {str(r) for r in rows if r}
+
+
+def run_alembic_migrations(database_url: str) -> str:
+    """
+    Apply all pending Alembic migrations up to head under an exclusive PostgreSQL
+    advisory lock so concurrent worker startups or CLI runs never race or corrupt
+    migration state. Raises RuntimeError if post-migration verification fails.
+    """
+    alembic_cfg = get_alembic_config(database_url)
+    script_dir = ScriptDirectory.from_config(alembic_cfg)
+    expected_heads = set(script_dir.get_heads())
+
+    lock_engine = create_engine(
+        database_url,
+        poolclass=pool.NullPool,
+        isolation_level="AUTOCOMMIT",
+        future=True,
+    )
+    try:
+        with lock_engine.connect() as lock_conn:
+            lock_conn.execute(text("SELECT pg_advisory_lock(:key)"), {"key": MIGRATION_ADVISORY_LOCK_ID})
+            try:
+                current_heads = _read_current_db_heads(lock_conn)
+                if current_heads != expected_heads:
+                    alembic_cfg.attributes["locked_by_caller"] = True
+                    command.upgrade(alembic_cfg, "head")
+                    current_heads = _read_current_db_heads(lock_conn)
+                    if current_heads != expected_heads:
+                        raise RuntimeError(
+                            f"Alembic upgrade completed but DB revision {sorted(current_heads)} "
+                            f"still differs from expected head {sorted(expected_heads)}."
+                        )
+                head_label = sorted(current_heads)[0] if current_heads else (script_dir.get_current_head() or "")
+                logger.info("PostgreSQL schema verified at head (%s).", head_label)
+                return head_label
+            finally:
+                try:
+                    lock_conn.execute(
+                        text("SELECT pg_advisory_unlock(:key)"), {"key": MIGRATION_ADVISORY_LOCK_ID}
+                    )
+                except Exception as unlock_exc:  # pragma: no cover
+                    logger.warning("Failed to release migration advisory lock: %s", unlock_exc)
+    finally:
+        lock_engine.dispose()
 
 
 def set_db_lifecycle_state(state: str, detail: str | None = None) -> None:
@@ -175,9 +243,10 @@ def get_database_health() -> dict[str, Any]:
     Inspect live PostgreSQL connectivity and Alembic migration head alignment.
     Returns structured status without mutating database state.
     """
-    alembic_cfg = AlembicConfig(str(BACKEND_DIR / "alembic.ini"))
-    alembic_cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
-    head_rev = ScriptDirectory.from_config(alembic_cfg).get_current_head()
+    alembic_cfg = get_alembic_config()
+    script_dir = ScriptDirectory.from_config(alembic_cfg)
+    expected_heads = set(script_dir.get_heads())
+    head_rev = script_dir.get_current_head()
 
     if _db_lifecycle_state == "starting":
         return {
@@ -218,11 +287,8 @@ def get_database_health() -> dict[str, Any]:
     try:
         with _engine.connect() as conn:
             version = str(conn.execute(text("SELECT version()")).scalar_one())
-            current_rev = conn.execute(
-                text(
-                    "SELECT version_num FROM alembic_version LIMIT 1"
-                )
-            ).scalar_one_or_none()
+            current_heads = _read_current_db_heads(conn)
+            current_rev = ", ".join(sorted(current_heads)) if current_heads else None
     except SQLAlchemyError as exc:
         msg = str(exc.orig) if getattr(exc, "orig", None) is not None else str(exc)
         lower_msg = msg.lower()
@@ -252,7 +318,7 @@ def get_database_health() -> dict[str, Any]:
             "detail": str(exc),
         }
 
-    migrations_current = current_rev == head_rev
+    migrations_current = bool(current_heads) and current_heads == expected_heads
     if not migrations_current:
         return {
             "status": "migration_required",

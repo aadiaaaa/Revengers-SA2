@@ -2,22 +2,20 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 import logging
-from pathlib import Path
 
-from alembic import command
-from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.auth import trustee_boundary_middleware
-from app.config import BACKEND_DIR, settings
+from app.config import settings
 from app.database import (
     get_database_health,
     get_engine,
     get_session_factory,
     init_engine,
     resolve_database_url,
+    run_alembic_migrations,
     set_db_lifecycle_state,
     shutdown_embedded_postgres,
 )
@@ -46,13 +44,6 @@ from app.services.rbac_service import ensure_roles_and_permissions, seed_dev_rba
 logger = logging.getLogger(__name__)
 
 
-def run_alembic_migrations(database_url: str) -> None:
-    alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
-    alembic_cfg.set_main_option("script_location", str(Path(BACKEND_DIR) / "alembic"))
-    alembic_cfg.set_main_option("sqlalchemy.url", database_url)
-    command.upgrade(alembic_cfg, "head")
-
-
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings.validate_runtime_security()
@@ -66,8 +57,8 @@ async def lifespan(_app: FastAPI):
     set_db_lifecycle_state("starting", "Connecting to PostgreSQL and applying migrations...")
     try:
         db_url = resolve_database_url()
-        init_engine(db_url)
         run_alembic_migrations(db_url)
+        init_engine(db_url)
         with get_session_factory()() as db:
             ensure_roles_and_permissions(db)
             if not settings.is_production:

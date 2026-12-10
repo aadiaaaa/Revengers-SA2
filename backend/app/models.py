@@ -202,8 +202,13 @@ class Paper(Base):
         UniqueConstraint("job_id", "question_set_hash", name="uq_papers_job_hash"),
         CheckConstraint("total_questions > 0", name="ck_papers_total_q_pos"),
         CheckConstraint("total_marks > 0", name="ck_papers_total_marks_pos"),
+        CheckConstraint(
+            "lifecycle_status IN ('GENERATED', 'MERKLE_REGISTERED', 'AWAITING_AUTHORIZATION', 'AUTHORIZED', 'RELEASED')",
+            name="ck_papers_lifecycle_status",
+        ),
         Index("ix_papers_exam_job", "exam_id", "job_id"),
         Index("ix_papers_centre", "centre_id"),
+        Index("ix_papers_lifecycle_status", "exam_id", "lifecycle_status"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -223,6 +228,23 @@ class Paper(Base):
     mean_overlap_with_other: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     is_valid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     validation_details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    bank_version: Mapped[str] = mapped_column(String(48), nullable=False, default="QB-V1")
+    lifecycle_status: Mapped[str] = mapped_column(String(32), nullable=False, default="GENERATED")
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    creator_username: Mapped[str] = mapped_column(String(80), nullable=False, default="system-admin")
+    merkle_registry_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("assignment_registries.id", ondelete="SET NULL"), nullable=True
+    )
+    merkle_leaf_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    merkle_root: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    merkle_registered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    release_request_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("release_requests.id", ondelete="SET NULL"), nullable=True
+    )
+    authorized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
     exam: Mapped[Exam] = relationship("Exam", back_populates="papers")
@@ -980,7 +1002,7 @@ class ExaminationAssignment(Base):
             name="ck_exam_assign_attendance",
         ),
         CheckConstraint(
-            "submission_status IN ('not_started', 'in_progress', 'submitted')",
+            "submission_status IN ('not_started', 'in_progress', 'submitted', 'expired')",
             name="ck_exam_assign_submission",
         ),
         Index("ix_exam_assign_student", "student_id"),
@@ -1006,7 +1028,9 @@ class ExaminationAssignment(Base):
     submission_status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_started")
     responses_json: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, default=dict)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
@@ -1068,3 +1092,29 @@ class AuditLog(Base):
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class GenerationOutbox(Base):
+    __tablename__ = "generation_outbox"
+    __table_args__ = (
+        UniqueConstraint("job_id", "event_type", name="uq_generation_outbox_job_event"),
+        CheckConstraint(
+            "status IN ('pending', 'processing', 'completed', 'failed')",
+            name="ck_generation_outbox_status",
+        ),
+        Index("ix_generation_outbox_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("generation_jobs.id", ondelete="CASCADE"), nullable=False)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False, default="PAPER_BATCH_CREATED")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )

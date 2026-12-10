@@ -28,6 +28,7 @@ from app.models import (
     Student,
     User,
 )
+from app.schemas import CentrePaperFeedItemOut
 from app.services.centre_unlock import get_offline_vault_status
 from app.services.package_builder import verify_package_by_id
 from app.services.rbac_service import (
@@ -145,7 +146,20 @@ def centre_overview(
         or 0
     )
 
-    latest_req = db.scalar(select(ReleaseRequest).order_by(ReleaseRequest.id.desc()).limit(1))
+    latest_paper = db.scalar(
+        select(Paper)
+        .where(Paper.centre_id == centre.id)
+        .order_by(Paper.id.desc())
+        .limit(1)
+    )
+    assigned_paper_cnt = int(
+        db.scalar(select(func.count(Paper.id)).where(Paper.centre_id == centre.id)) or 0
+    )
+    latest_req = (
+        db.get(ReleaseRequest, latest_paper.release_request_id)
+        if latest_paper is not None and latest_paper.release_request_id is not None
+        else db.scalar(select(ReleaseRequest).order_by(ReleaseRequest.id.desc()).limit(1))
+    )
     vault = (
         get_offline_vault_status(centre.code)
         if centre.connectivity_mode == "offline"
@@ -180,8 +194,27 @@ def centre_overview(
             "packages_verified": sum(
                 1 for p in pkgs if p.signature_status == "verified" and p.integrity_status == "verified"
             ),
+            "assigned_papers": assigned_paper_cnt,
             "open_incidents": open_inc_cnt,
         },
+        "latest_paper": (
+            {
+                "paper_id": latest_paper.id,
+                "paper_code": latest_paper.paper_code,
+                "exam_id": latest_paper.exam_id,
+                "job_id": latest_paper.job_id,
+                "bank_version": latest_paper.bank_version,
+                "lifecycle_status": latest_paper.lifecycle_status,
+                "merkle_registry_id": latest_paper.merkle_registry_id,
+                "merkle_leaf_hash": latest_paper.merkle_leaf_hash,
+                "merkle_root": latest_paper.merkle_root,
+                "release_request_id": latest_paper.release_request_id,
+                "authorized_at": latest_paper.authorized_at.isoformat() if latest_paper.authorized_at else None,
+                "released_at": latest_paper.released_at.isoformat() if latest_paper.released_at else None,
+            }
+            if latest_paper
+            else None
+        ),
         "release_status": {
             "latest_request_code": latest_req.request_code if latest_req else None,
             "latest_request_status": latest_req.status if latest_req else "none",
@@ -206,6 +239,72 @@ def centre_overview(
             for lg in recent_logs
         ],
     }
+
+
+@router.get("/papers", response_model=list[CentrePaperFeedItemOut])
+def list_centre_papers(
+    centre_id: int | None = Query(default=None),
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> list[CentrePaperFeedItemOut]:
+    """Return ONLY papers assigned to the authenticated Centre Administrator's centre."""
+    centre = _assert_own_centre(db, ctx, centre_id)
+    rows = db.execute(
+        select(Paper, Exam)
+        .join(Exam, Paper.exam_id == Exam.id)
+        .where(Paper.centre_id == centre.id)
+        .order_by(Paper.id.desc())
+        .limit(50)
+    ).all()
+    if not rows:
+        return []
+
+    paper_ids = [p.id for p, _ in rows]
+    pkg_by_paper: dict[int, EncryptedPackage] = {}
+    for pkg in db.scalars(
+        select(EncryptedPackage)
+        .where(EncryptedPackage.paper_id.in_(paper_ids))
+        .order_by(EncryptedPackage.package_version.desc())
+    ).all():
+        pkg_by_paper.setdefault(pkg.paper_id, pkg)
+
+    req_ids = list({p.release_request_id for p, _ in rows if p.release_request_id is not None})
+    req_by_id: dict[int, ReleaseRequest] = {}
+    if req_ids:
+        for rr in db.scalars(select(ReleaseRequest).where(ReleaseRequest.id.in_(req_ids))).all():
+            req_by_id[rr.id] = rr
+
+    items: list[CentrePaperFeedItemOut] = []
+    for p, ex in rows:
+        pkg = pkg_by_paper.get(p.id)
+        rr = req_by_id.get(p.release_request_id) if p.release_request_id else None
+        items.append(
+            CentrePaperFeedItemOut(
+                paper_id=p.id,
+                paper_code=p.paper_code,
+                exam_id=ex.id,
+                exam_code=ex.code,
+                job_id=p.job_id,
+                centre_id=centre.id,
+                centre_code=centre.code,
+                bank_version=p.bank_version,
+                lifecycle_status=p.lifecycle_status,
+                creator_username=p.creator_username,
+                question_set_hash=p.question_set_hash,
+                merkle_registry_id=p.merkle_registry_id,
+                merkle_leaf_hash=p.merkle_leaf_hash,
+                merkle_root=p.merkle_root,
+                merkle_verified=bool(p.merkle_registry_id and p.merkle_leaf_hash and p.merkle_root),
+                package_code=pkg.package_code if pkg else None,
+                package_integrity_status=pkg.integrity_status if pkg else None,
+                release_request_id=p.release_request_id,
+                release_status=rr.status if rr else None,
+                authorized_at=p.authorized_at,
+                released_at=p.released_at,
+                created_at=p.created_at,
+            )
+        )
+    return items
 
 
 @router.get("/invigilators")

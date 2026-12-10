@@ -1,7 +1,26 @@
 import { useEffect, useState } from 'react';
 import { Plus, Trash2, Edit3, X } from 'lucide-react';
 import { api } from '../api/client';
-import { StatusBadge } from '../components/StatusBadge';
+import { ConfirmActionDialog } from '../components/ConfirmActionDialog';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { CorbelPageHeader } from '@/components/ui/corbel-kit';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import type { Topic } from '../types/api';
 
 export function TopicsPage({ onBankMutated }: { onBankMutated: () => Promise<void> }) {
@@ -17,6 +36,7 @@ export function TopicsPage({ onBankMutated }: { onBankMutated: () => Promise<voi
   const [displayOrder, setDisplayOrder] = useState(1);
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Topic | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -87,11 +107,15 @@ export function TopicsPage({ onBankMutated }: { onBankMutated: () => Promise<voi
     }
   };
 
-  const handleDelete = async (t: Topic) => {
-    if (!window.confirm(`Delete topic ${t.code} (${t.name})?`)) return;
+  const handleDelete = (t: Topic) => {
+    setDeleteTarget(t);
+  };
+
+  const confirmDeleteTopic = async () => {
+    if (!deleteTarget) return;
     setError(null);
     try {
-      await api.deleteTopic(t.id);
+      await api.deleteTopic(deleteTarget.id);
       await load();
       await onBankMutated();
     } catch (err) {
@@ -101,126 +125,179 @@ export function TopicsPage({ onBankMutated }: { onBankMutated: () => Promise<voi
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Syllabus Topics</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Manage topic domains and verify per-topic question quotas and difficulty supply.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[#0D1B2A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#192D45] cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          Add Topic
-        </button>
-      </div>
+      <CorbelPageHeader
+        eyebrow="Question Bank Structure"
+        title="Syllabus Topics"
+        description="Manage topic domains and verify per-topic question quotas and difficulty supply."
+        actions={
+          <button
+            type="button"
+            onClick={openCreate}
+            className="gp-btn-primary px-3.5 py-2 text-xs cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            Add Topic
+          </button>
+        }
+      />
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
-              <tr>
-                <th className="px-4 py-3">Order</th>
-                <th className="px-4 py-3">Code</th>
-                <th className="px-4 py-3">Topic Name</th>
-                <th className="px-4 py-3 text-right">Active / Total</th>
-                <th className="px-4 py-3 text-right">Easy / Med / Hard</th>
-                <th className="px-4 py-3 text-right">Bank Usage</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
-                    Loading syllabus topics...
-                  </td>
-                </tr>
-              ) : topics.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
-                    No topics configured yet.
-                  </td>
-                </tr>
-              ) : (
-                topics.map((t) => (
-                  <tr key={t.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums">
-                      {t.display_order}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900">
-                      {t.code}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">{t.name}</div>
-                      {t.description && (
-                        <div className="mt-0.5 max-w-md truncate text-xs text-slate-500">
-                          {t.description}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
-                      <span className="font-semibold text-slate-900">{t.active_question_count}</span>
-                      <span className="text-slate-400"> / {t.question_count}</span>
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs text-slate-700 tabular-nums">
-                      {t.easy_count} / {t.medium_count} / {t.hard_count}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs text-slate-700 tabular-nums">
-                      {t.total_usage.toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge label={t.is_active ? 'Active' : 'Inactive'} tone={t.is_active ? 'pass' : 'neutral'} />
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(t)}
-                          className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-                          aria-label={`Edit ${t.code}`}
-                        >
-                          <Edit3 className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(t)}
-                          className="rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-700 cursor-pointer"
-                          aria-label={`Delete ${t.code}`}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+      <div className="gp-card overflow-hidden">
+        <Table containerClassName="max-h-[560px] overflow-y-auto">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Order</TableHead>
+              <TableHead>Code</TableHead>
+              <TableHead>Topic Name</TableHead>
+              <TableHead className="text-right">Active / Total</TableHead>
+              <TableHead className="text-right">Easy / Med / Hard</TableHead>
+              <TableHead className="text-right">Bank Usage</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading ? (
+              <TableRow>
+                <TableCell colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
+                  Loading syllabus topics...
+                </TableCell>
+              </TableRow>
+            ) : topics.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
+                  No topics configured yet.
+                </TableCell>
+              </TableRow>
+            ) : (
+              topics.map((t) => (
+                <TableRow key={t.id}>
+                  <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
+                    {t.display_order}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs font-semibold text-foreground">
+                    {t.code}
+                  </TableCell>
+                  <TableCell>
+                    <div className="font-medium text-foreground">{t.name}</div>
+                    {t.description && (
+                      <div className="mt-0.5 max-w-md truncate text-xs text-muted-foreground">
+                        {t.description}
                       </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right font-mono text-xs tabular-nums">
+                    <span className="font-semibold text-foreground">{t.active_question_count}</span>
+                    <span className="text-muted-foreground"> / {t.question_count}</span>
+                  </TableCell>
+                  <TableCell className="text-right font-mono text-xs text-foreground/90 tabular-nums">
+                    {t.easy_count} / {t.medium_count} / {t.hard_count}
+                  </TableCell>
+                  <TableCell className="text-right font-mono text-xs text-foreground/90 tabular-nums">
+                    {t.total_usage.toLocaleString()}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge
+                      size="sm"
+                      status={t.is_active ? 'success' : 'expired'}
+                      label={t.is_active ? 'Active' : 'Inactive'}
+                    />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="inline-flex items-center gap-1.5">
+                      <Dialog>
+                        <DialogTrigger asChild>
+                          <Button size="sm" variant="outline">
+                            View Details
+                          </Button>
+                        </DialogTrigger>
+                        <DialogContent>
+                          <DialogHeader>
+                            <DialogTitle>{t.name}</DialogTitle>
+                            <DialogDescription>
+                              Syllabus Topic <span className="font-mono font-semibold text-foreground">{t.code}</span> · Display Order #{t.display_order}
+                            </DialogDescription>
+                          </DialogHeader>
+                          <div className="space-y-3 text-sm">
+                            {t.description && (
+                              <p className="rounded-lg border border-border bg-muted/60 p-3 text-xs text-foreground/90">
+                                {t.description}
+                              </p>
+                            )}
+                            <div className="grid grid-cols-2 gap-3 text-xs">
+                              <div className="rounded-lg border border-border p-3">
+                                <div className="text-muted-foreground">Active / Total Questions</div>
+                                <div className="mt-1 font-mono font-semibold text-foreground">
+                                  {t.active_question_count} / {t.question_count}
+                                </div>
+                              </div>
+                              <div className="rounded-lg border border-border p-3">
+                                <div className="text-muted-foreground">Total Bank Usage</div>
+                                <div className="mt-1 font-mono font-semibold text-foreground">
+                                  {t.total_usage.toLocaleString()}
+                                </div>
+                              </div>
+                              <div className="rounded-lg border border-border p-3">
+                                <div className="text-muted-foreground">Difficulty Mix (E / M / H)</div>
+                                <div className="mt-1 font-mono font-semibold text-foreground">
+                                  {t.easy_count} / {t.medium_count} / {t.hard_count}
+                                </div>
+                              </div>
+                              <div className="rounded-lg border border-border p-3">
+                                <div className="text-muted-foreground">Status</div>
+                                <div className="mt-1">
+                                  <StatusBadge
+                                    size="sm"
+                                    status={t.is_active ? 'success' : 'expired'}
+                                    label={t.is_active ? 'Active' : 'Inactive'}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </DialogContent>
+                      </Dialog>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(t)}
+                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                        aria-label={`Edit ${t.code}`}
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(t)}
+                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                        aria-label={`Delete ${t.code}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-xl">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-semibold text-foreground">
                 {editing ? `Edit Topic ${editing.code}` : 'Create Syllabus Topic'}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
                 aria-label="Close modal"
               >
                 <X className="h-4 w-4" />
@@ -229,7 +306,7 @@ export function TopicsPage({ onBankMutated }: { onBankMutated: () => Promise<voi
             <form onSubmit={(e) => void handleSave(e)} className="mt-4 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="topic-code" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="topic-code" className="block text-xs font-medium text-foreground/90">
                     Code
                   </label>
                   <input
@@ -237,11 +314,11 @@ export function TopicsPage({ onBankMutated }: { onBankMutated: () => Promise<voi
                     required
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm focus:border-blue-600 focus:outline-none"
+                    className="gp-input mt-1 w-full px-3 py-2 font-mono text-sm"
                   />
                 </div>
                 <div>
-                  <label htmlFor="topic-order" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="topic-order" className="block text-xs font-medium text-foreground/90">
                     Display Order
                   </label>
                   <input
@@ -251,12 +328,12 @@ export function TopicsPage({ onBankMutated }: { onBankMutated: () => Promise<voi
                     required
                     value={displayOrder}
                     onChange={(e) => setDisplayOrder(Number(e.target.value))}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm focus:border-blue-600 focus:outline-none"
+                    className="gp-input mt-1 w-full px-3 py-2 font-mono text-sm"
                   />
                 </div>
               </div>
               <div>
-                <label htmlFor="topic-name" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="topic-name" className="block text-xs font-medium text-foreground/90">
                   Name
                 </label>
                 <input
@@ -264,11 +341,11 @@ export function TopicsPage({ onBankMutated }: { onBankMutated: () => Promise<voi
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  className="gp-input mt-1 w-full px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label htmlFor="topic-desc" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="topic-desc" className="block text-xs font-medium text-foreground/90">
                   Description
                 </label>
                 <textarea
@@ -276,15 +353,15 @@ export function TopicsPage({ onBankMutated }: { onBankMutated: () => Promise<voi
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  className="gp-input mt-1 w-full px-3 py-2 text-sm"
                 />
               </div>
-              <label className="flex items-center gap-2 text-sm text-slate-700">
+              <label className="flex items-center gap-2 text-sm text-foreground/90">
                 <input
                   type="checkbox"
                   checked={isActive}
                   onChange={(e) => setIsActive(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300"
+                  className="h-4 w-4 rounded border-border text-[var(--chart-2)] focus:ring-[#6D28D9]"
                 />
                 Topic is active for paper generation
               </label>
@@ -292,14 +369,14 @@ export function TopicsPage({ onBankMutated }: { onBankMutated: () => Promise<voi
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-md border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="gp-btn-secondary px-3.5 py-2 text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-md bg-[#0D1B2A] px-4 py-2 text-xs font-medium text-white hover:bg-[#192D45] disabled:opacity-60 cursor-pointer"
+                  className="gp-btn-primary px-4 py-2 text-xs cursor-pointer"
                 >
                   {saving ? 'Saving...' : 'Save Topic'}
                 </button>
@@ -308,6 +385,20 @@ export function TopicsPage({ onBankMutated }: { onBankMutated: () => Promise<voi
           </div>
         </div>
       )}
+
+      <ConfirmActionDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete this syllabus topic?"
+        description={
+          deleteTarget
+            ? `This will permanently remove topic ${deleteTarget.code} (${deleteTarget.name}) if no questions reference it.`
+            : ''
+        }
+        confirmLabel="Delete Topic"
+        tone="destructive"
+        onConfirm={confirmDeleteTopic}
+      />
     </div>
   );
 }

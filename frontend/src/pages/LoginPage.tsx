@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { KeyRound, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { CleanMinimalSignIn } from '@/components/ui/clean-minimal-sign-in';
+import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { authApi } from '../api/authClient';
 import type { AuthSessionState } from '../types/rbac';
 
@@ -22,6 +24,11 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
   const [newPassword, setNewPassword] = useState('');
   const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
   const [resetMessage, setResetMessage] = useState<string | null>(null);
+
+  const showDevNotice =
+    Boolean((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV) ||
+    (typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'));
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -102,238 +109,186 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
     }
   }
 
-  return (
-    <div className="min-h-screen bg-[#0D1B2A] text-slate-100 lg:grid lg:grid-cols-12">
-      {/* Left institutional architecture summary */}
-      <div className="hidden lg:col-span-5 lg:flex lg:flex-col lg:justify-between lg:border-r lg:border-white/10 lg:p-10">
+  const resetBody = resetMode ? (
+    resetStep === 'request' ? (
+      <form onSubmit={(e) => void handleRequestReset(e)} className="mt-6 space-y-4">
         <div>
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-emerald-400/35 bg-emerald-500/15 text-emerald-300">
-              <ShieldCheck className="h-5 w-5" />
+          <label htmlFor="reset-identifier" className="block text-xs font-medium text-foreground">
+            Account Username or Email
+          </label>
+          <input
+            id="reset-identifier"
+            type="text"
+            value={resetIdentifier}
+            onChange={(e) => setResetIdentifier(e.target.value)}
+            placeholder="username or email@ghostpaper.exam"
+            className="gp-input mt-1.5 w-full px-3 py-2.5 text-sm"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={loading}
+          className="gp-btn-primary w-full py-2.5 px-4 text-xs font-medium cursor-pointer"
+        >
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          {loading ? 'Requesting Token...' : 'Request Password Reset Token'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setResetMode(false);
+            setError(null);
+          }}
+          className="w-full text-center text-xs font-medium text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
+        >
+          Back to Sign In
+        </button>
+      </form>
+    ) : (
+      <form onSubmit={(e) => void handleConfirmReset(e)} className="mt-6 space-y-4">
+        <div>
+          <label htmlFor="reset-token" className="block text-xs font-medium text-foreground">
+            Reset Token
+          </label>
+          <input
+            id="reset-token"
+            type="text"
+            value={resetToken}
+            onChange={(e) => setResetToken(e.target.value)}
+            className="gp-input mt-1.5 w-full px-3 py-2.5 font-mono text-xs"
+          />
+        </div>
+        <div>
+          <label htmlFor="reset-new-pw" className="block text-xs font-medium text-foreground">
+            New Password (minimum 8 characters)
+          </label>
+          <input
+            id="reset-new-pw"
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            className="gp-input mt-1.5 w-full px-3 py-2.5 text-sm"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={loading}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-55 cursor-pointer"
+        >
+          {loading ? 'Updating Password...' : 'Confirm Password Update'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setResetMode(false);
+            setResetStep('request');
+            setError(null);
+          }}
+          className="w-full text-center text-xs font-medium text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
+        >
+          Cancel
+        </button>
+      </form>
+    )
+  ) : undefined;
+
+  return (
+    <div className="min-h-screen bg-background text-foreground flex flex-col lg:grid lg:grid-cols-12">
+      {/* Left institutional architecture panel */}
+      <aside className="flex flex-col justify-between border-b border-border bg-card px-6 py-8 sm:px-10 lg:col-span-5 lg:border-b-0 lg:border-r lg:p-12">
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
+                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <div className="text-base font-semibold tracking-tight text-foreground">
+                  Ghost Paper 2.0
+                </div>
+                <div className="font-mono text-[11px] font-medium tracking-wide text-muted-foreground">
+                  EXAMINATION SECURITY PLATFORM
+                </div>
+              </div>
             </div>
-            <div>
-              <div className="text-lg font-semibold tracking-tight text-white">Ghost Paper 2.0</div>
-              <div className="font-mono text-xs text-emerald-300">EXAMINATION SECURITY PLATFORM</div>
-            </div>
+            <ThemeToggle />
           </div>
 
-          <h1 className="mt-10 text-2xl font-semibold leading-snug text-white">
+          <h1 className="mt-8 text-2xl font-semibold tracking-tight leading-snug text-foreground lg:mt-12">
             Zero-Trust Multi-Portal Access Control
           </h1>
-          <p className="mt-3 text-sm leading-relaxed text-slate-300">
-            Single authentication entry point with server-enforced role resolution, centre isolation, setter question ownership, and independent 3-of-5 trustee release governance.
+          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+            Unified authentication gateway with server-enforced role resolution, centre isolation, setter question ownership, and independent 3-of-5 trustee release governance.
           </p>
 
-          <dl className="mt-8 space-y-3 border-t border-white/10 pt-6 text-xs">
-            <div className="flex justify-between">
-              <dt className="text-slate-400">Role Enforcement</dt>
-              <dd className="font-mono text-emerald-300">Server-Side Default Deny</dd>
+          <dl className="mt-8 space-y-3 border-t border-border pt-6 text-xs">
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-muted-foreground">Role Enforcement</dt>
+              <dd className="font-mono font-medium text-foreground text-right">
+                Server-Side Default Deny
+              </dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-slate-400">Portal Routing</dt>
-              <dd className="font-mono text-slate-200">Automatic Post-Auth Redirect</dd>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-muted-foreground">Portal Routing</dt>
+              <dd className="font-mono text-foreground text-right">
+                Automatic Post-Auth Redirect
+              </dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-slate-400">Public Registration</dt>
-              <dd className="font-mono text-amber-300">Disabled (Provisioned Only)</dd>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-muted-foreground">Public Registration</dt>
+              <dd className="font-mono text-amber-700 dark:text-amber-400 text-right">
+                Disabled (Provisioned Only)
+              </dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-slate-400">Cryptographic Custody</dt>
-              <dd className="font-mono text-slate-200">AES-256-GCM · HKDF · Ed25519</dd>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-muted-foreground">Cryptographic Custody</dt>
+              <dd className="font-mono text-foreground text-right">
+                AES-256-GCM · HKDF · Ed25519
+              </dd>
             </div>
           </dl>
         </div>
 
-        <div className="rounded-lg border border-white/10 bg-white/5 p-4 text-xs text-slate-300">
-          <div className="font-semibold text-white">Local Development Credentials</div>
-          <p className="mt-1 text-slate-400">
-            Development portal demo accounts are written exclusively to the Git-ignored local inventory at{' '}
-            <code className="font-mono text-emerald-300">backend/secrets/dev_portal_accounts.txt</code>.
-          </p>
-        </div>
-      </div>
-
-      {/* Right login card */}
-      <div className="flex items-center justify-center px-4 py-10 lg:col-span-7">
-        <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-7 text-slate-900 shadow-2xl">
-          <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
-            <div className="flex h-9 w-9 items-center justify-center rounded-md bg-[#0D1B2A] text-emerald-300">
-              <Lock className="h-4.5 w-4.5" />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                {resetMode ? 'Account Password Reset' : 'Sign In to Ghost Paper 2.0'}
-              </h2>
-              <p className="font-mono text-[11px] text-slate-500">
-                ROLE ASSIGNED AUTOMATICALLY BY SERVER SESSION
-              </p>
-            </div>
+        {showDevNotice && (
+          <div className="mt-8 rounded-xl border border-border bg-muted/60 p-4 text-xs text-muted-foreground">
+            <div className="font-semibold text-foreground">Local Development Credentials</div>
+            <p className="mt-1 leading-relaxed text-muted-foreground">
+              Development portal demo accounts are written exclusively to the Git-ignored local inventory at{' '}
+              <code className="font-mono text-foreground">backend/secrets/dev_portal_accounts.txt</code>.
+            </p>
           </div>
+        )}
+      </aside>
 
-          {resetMessage && (
-            <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900 break-all">
-              {resetMessage}
-            </div>
-          )}
-
-          {error && (
-            <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800">
-              {error}
-            </div>
-          )}
-
-          {!resetMode ? (
-            <form onSubmit={(e) => void handleLogin(e)} className="mt-5 space-y-4">
-              <div>
-                <label htmlFor="login-identifier" className="block text-xs font-medium text-slate-700">
-                  Username or Email Address
-                </label>
-                <input
-                  id="login-identifier"
-                  type="text"
-                  autoComplete="username"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="username or email@ghostpaper.exam"
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0D1B2A] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="login-password" className="block text-xs font-medium text-slate-700">
-                  Password
-                </label>
-                <input
-                  id="login-password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your account password"
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0D1B2A] focus:outline-none"
-                />
-              </div>
-
-              {mfaRequired && (
-                <div>
-                  <label htmlFor="login-totp" className="block text-xs font-medium text-slate-700">
-                    6-Digit Authenticator Code (MFA)
-                  </label>
-                  <input
-                    id="login-totp"
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={totpCode}
-                    onChange={(e) => setTotpCode(e.target.value)}
-                    placeholder="000000"
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm tracking-widest text-slate-900 focus:border-[#0D1B2A] focus:outline-none"
-                  />
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0D1B2A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#192E47] disabled:opacity-50 cursor-pointer"
-              >
-                <KeyRound className="h-4 w-4" />
-                {loading ? 'Authenticating...' : 'Authenticate & Enter Assigned Portal'}
-              </button>
-
-              <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
-                <span className="text-slate-500">Public sign-up is disabled.</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResetMode(true);
-                    setError(null);
-                    setResetMessage(null);
-                  }}
-                  className="font-medium text-[#0D1B2A] hover:underline cursor-pointer"
-                >
-                  Reset Password
-                </button>
-              </div>
-            </form>
-          ) : resetStep === 'request' ? (
-            <form onSubmit={(e) => void handleRequestReset(e)} className="mt-5 space-y-4">
-              <div>
-                <label htmlFor="reset-identifier" className="block text-xs font-medium text-slate-700">
-                  Account Username or Email
-                </label>
-                <input
-                  id="reset-identifier"
-                  type="text"
-                  value={resetIdentifier}
-                  onChange={(e) => setResetIdentifier(e.target.value)}
-                  placeholder="username or email@ghostpaper.exam"
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0D1B2A] focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={loading}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0D1B2A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#192E47] cursor-pointer"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Request Password Reset Token
-              </button>
-              <button
-                type="button"
-                onClick={() => setResetMode(false)}
-                className="w-full text-center text-xs font-medium text-slate-600 hover:underline cursor-pointer"
-              >
-                Back to Login
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={(e) => void handleConfirmReset(e)} className="mt-5 space-y-4">
-              <div>
-                <label htmlFor="reset-token" className="block text-xs font-medium text-slate-700">
-                  Reset Token
-                </label>
-                <input
-                  id="reset-token"
-                  type="text"
-                  value={resetToken}
-                  onChange={(e) => setResetToken(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#0D1B2A] focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="reset-new-pw" className="block text-xs font-medium text-slate-700">
-                  New Password (minimum 8 characters)
-                </label>
-                <input
-                  id="reset-new-pw"
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#0D1B2A] focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={loading}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-emerald-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
-              >
-                Confirm Password Update
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetMode(false);
-                  setResetStep('request');
-                }}
-                className="w-full text-center text-xs font-medium text-slate-600 hover:underline cursor-pointer"
-              >
-                Cancel
-              </button>
-            </form>
-          )}
-        </div>
-      </div>
+      {/* Right clean-minimal sign-in card */}
+      <main className="flex flex-1 items-center justify-center px-4 py-10 sm:px-8 lg:col-span-7">
+        <CleanMinimalSignIn
+          title={resetMode ? 'Account Password Reset' : 'Sign in to Ghost Paper 2.0'}
+          subtitle={
+            resetMode
+              ? 'Request a reset token or confirm a new password for your provisioned account.'
+              : 'Your assigned portal is determined automatically after authentication.'
+          }
+          identifier={identifier}
+          onIdentifierChange={setIdentifier}
+          password={password}
+          onPasswordChange={setPassword}
+          totpCode={totpCode}
+          onTotpCodeChange={setTotpCode}
+          mfaRequired={mfaRequired}
+          loading={loading}
+          error={error}
+          notice={resetMessage}
+          onSubmit={(e) => void handleLogin(e)}
+          onForgotPassword={() => {
+            setResetMode(true);
+            setError(null);
+            setResetMessage(null);
+          }}
+          forgotPasswordLabel="Forgot password?"
+          customBody={resetBody}
+        />
+      </main>
     </div>
   );
 }
