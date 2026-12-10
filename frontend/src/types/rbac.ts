@@ -4,7 +4,8 @@ export type RoleCode =
   | 'SETTER'
   | 'CENTRE_ADMIN'
   | 'INVIGILATOR'
-  | 'STUDENT';
+  | 'STUDENT'
+  | 'INVESTIGATOR';
 
 export interface AuthenticatedUser {
   id: number;

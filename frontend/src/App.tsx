@@ -14,6 +14,8 @@ import { AdminSecurityPage, AdminUsersPage } from './pages/admin/AdminRbacPages'
 import { CentrePortalApp } from './pages/centre/CentrePortalApp';
 import { ExamsPage } from './pages/ExamsPage';
 import { FactoryPage } from './pages/FactoryPage';
+import { ForensicsPage } from './pages/ForensicsPage';
+import { InvestigatorPortalApp } from './pages/forensics/InvestigatorPortalApp';
 import { InvigilatorPortalApp } from './pages/invigilator/InvigilatorPortalApp';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -186,6 +188,7 @@ function AppRoutes() {
                 <Route path="release" element={<ReleaseControlPage />} />
                 <Route path="results" element={<ResultsPage />} />
                 <Route path="sentinel" element={<SentinelPage />} />
+                <Route path="forensics" element={<ForensicsPage />} />
                 <Route
                   path="profile"
                   element={
@@ -273,6 +276,23 @@ function AppRoutes() {
         element={
           role === 'STUDENT' && authSession ? (
             <StudentPortalApp
+              user={authSession.user}
+              dbState={dbState}
+              onLogout={() => void handleLogout()}
+              onRefreshUser={refreshCurrentUser}
+            />
+          ) : (
+            <Navigate to={homePortal} replace />
+          )
+        }
+      />
+
+      {/* Portal 7: Forensic Investigator (/forensics/*) */}
+      <Route
+        path="/forensics/*"
+        element={
+          role === 'INVESTIGATOR' && authSession ? (
+            <InvestigatorPortalApp
               user={authSession.user}
               dbState={dbState}
               onLogout={() => void handleLogout()}

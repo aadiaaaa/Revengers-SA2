@@ -627,6 +627,18 @@ def _apply_escalation_policy(
             trigger_event_id=event.event_id,
             trigger_evidence_hash=event.evidence_hash,
         )
+        from app.services.forensics_service import maybe_create_auto_forensic_case
+
+        maybe_create_auto_forensic_case(
+            db,
+            incident=inc,
+            trigger_source=(
+                "auto_tamper"
+                if event.event_type == "monitoring_service_interruption_or_tampering"
+                else "auto_compromise"
+            ),
+            commit=False,
+        )
         return inc, "confirmed_compromise"
 
     # Check duplicate burst within dedup_window_seconds (excluding current event before flush or matching prior)
@@ -749,6 +761,14 @@ def _apply_escalation_policy(
                 "attempts": distinct_attempts,
                 "threshold": threshold,
             },
+        )
+        from app.services.forensics_service import maybe_create_auto_forensic_case
+
+        maybe_create_auto_forensic_case(
+            db,
+            incident=inc,
+            trigger_source="auto_critical_escalation",
+            commit=False,
         )
 
     event.incident_id = inc.id

@@ -563,6 +563,22 @@ def approve_containment_request(
         raise_on_generation_error=False,
     )
 
+    # Phase 4 GHOST FORENSICS: auto-create or update forensic case upon authorized containment/revocation
+    if req.incident_id is not None:
+        inc_obj = db.get(SecurityIncident, req.incident_id)
+        if inc_obj is not None:
+            from app.services.forensics_service import maybe_create_auto_forensic_case
+
+            maybe_create_auto_forensic_case(
+                db,
+                incident=inc_obj,
+                trigger_source="auto_containment",
+                containment_request_id=req.id,
+                actor_user=actor_user,
+                actor_username=actor_username,
+                commit=True,
+            )
+
     return get_containment_request_detail(db, req.id)
 
 

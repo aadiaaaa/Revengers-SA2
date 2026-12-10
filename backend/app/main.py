@@ -28,6 +28,7 @@ from app.routers import (
     dashboard,
     exams,
     factory,
+    forensics,
     invigilator_portal,
     papers,
     questions,
@@ -111,6 +112,7 @@ app.include_router(registry.router)
 app.include_router(release.router)
 app.include_router(results.router)
 app.include_router(sentinel.router)
+app.include_router(forensics.router)
 app.include_router(auth_router.router)
 app.include_router(admin_users.router)
 app.include_router(setter_portal.router)

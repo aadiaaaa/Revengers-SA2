@@ -1373,3 +1373,222 @@ export interface RegenerationJobDetail {
   job: RegenerationJobItem;
   audit_timeline: RegenerationAuditEventItem[];
 }
+
+// --- GHOST FORENSICS Phase 4 (Investigation, Custody, Timeline, Correlation, Attribution & Reporting) ---
+export type ForensicCaseStatus = 'open' | 'under_investigation' | 'awaiting_review' | 'closed';
+export type ForensicConfidenceLevel = 'insufficient_evidence' | 'low' | 'moderate' | 'high';
+export type ForensicIntegrityStatus = 'verified' | 'unverified' | 'compromised';
+
+export interface ForensicsOverview {
+  total_cases: number;
+  open_cases: number;
+  under_investigation: number;
+  awaiting_review: number;
+  closed_cases: number;
+  integrity_warning_cases: number;
+  investigators: Array<{
+    id: number;
+    username: string;
+    full_name: string;
+    role_code: string;
+  }>;
+}
+
+export interface ForensicCaseItem {
+  id: number;
+  case_uid: string;
+  case_code: string;
+  incident_id: number | null;
+  incident_code: string | null;
+  containment_request_id: number | null;
+  exam_id: number | null;
+  centre_id: number | null;
+  centre_code: string | null;
+  centre_name: string | null;
+  paper_id: number | null;
+  paper_code: string | null;
+  paper_version: number | null;
+  title: string;
+  description: string;
+  severity: 'medium' | 'high' | 'critical';
+  trigger_source: string;
+  status: ForensicCaseStatus;
+  allow_multiple_for_incident: boolean;
+  assigned_investigator_user_id: number | null;
+  assigned_investigator_username: string | null;
+  created_by_username: string;
+  opened_at: string | null;
+  assigned_at: string | null;
+  last_activity_at: string | null;
+  closed_at: string | null;
+  closed_by_username: string | null;
+  closure_reason: string | null;
+  final_findings_summary: string | null;
+  integrity_warning: boolean;
+  integrity_warning_reason: string | null;
+  evidence_count: number;
+  findings_count: number;
+  reports_count: number;
+  created_at: string | null;
+}
+
+export interface EvidenceCustodyEventItem {
+  id: number;
+  evidence_id?: number;
+  sequence_number: number;
+  actor_username: string;
+  actor_role: string;
+  action: string;
+  timestamp: string | null;
+  previous_custody_hash: string;
+  current_custody_hash: string;
+  reason: string;
+  signature_algorithm: string | null;
+  signing_key_id?: string | null;
+}
+
+export interface ForensicAnnotationItem {
+  id: number;
+  annotation_uid: string;
+  version_number: number;
+  parent_annotation_id: number | null;
+  content: string;
+  author_username: string;
+  author_role: string;
+  created_at: string | null;
+}
+
+export interface ForensicEvidenceItem {
+  id: number;
+  evidence_uid: string;
+  evidence_code: string;
+  case_id: number;
+  category: string;
+  source_system: string;
+  source_table: string;
+  source_record_id: string;
+  original_content_hash: string;
+  evidence_integrity_hash: string;
+  collection_timestamp: string | null;
+  source_timestamp: string | null;
+  collector_username: string;
+  preservation_status: string;
+  integrity_status: ForensicIntegrityStatus;
+  sentinel_chain_verified: boolean | null;
+  last_verified_at: string | null;
+  verification_note: string | null;
+  custody_count: number;
+  annotations_count: number;
+  original_snapshot?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  custody_events?: EvidenceCustodyEventItem[];
+  annotations?: ForensicAnnotationItem[];
+}
+
+export interface ForensicTimelineEntry {
+  timestamp: string | null;
+  source: string;
+  event_type: string;
+  summary: string;
+  actor_or_device: string | null;
+  centre_code: string | null;
+  paper_id: number | null;
+  paper_version: number | null;
+  evidence_ref: string | null;
+  integrity_status: string;
+  delayed_offline_sync: boolean;
+  sync_lag_seconds?: number;
+  original_timestamp: string | null;
+  received_timestamp: string | null;
+}
+
+export interface ForensicCorrelationItem {
+  correlation_id: string;
+  relationship_type: 'cryptographically_verified' | 'directly_observed' | 'inferred' | 'unresolved';
+  source_entity: string;
+  target_entity: string;
+  why_linked: string;
+  caveat: string;
+}
+
+export interface ForensicAttributionItem {
+  subject_type: string;
+  subject_identity: string;
+  confidence_level: ForensicConfidenceLevel;
+  supporting_evidence: string[];
+  contradicting_evidence: string[];
+  missing_evidence: string[];
+  explanation: string;
+}
+
+export interface ForensicFindingItem {
+  id: number;
+  finding_uid: string;
+  finding_code: string;
+  case_id: number;
+  category: string;
+  title: string;
+  description: string;
+  supporting_evidence_ids: number[];
+  contradicting_evidence_ids: number[];
+  confidence_level: ForensicConfidenceLevel;
+  investigation_notes: string;
+  investigator_username: string;
+  review_status: 'draft' | 'submitted_for_review' | 'verified' | 'rejected';
+  reviewed_by_username: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ForensicReportItem {
+  id: number;
+  report_uid: string;
+  report_code: string;
+  case_id: number;
+  version_number: number;
+  parent_report_id: number | null;
+  report_content: Record<string, unknown>;
+  evidence_ids: number[];
+  integrity_hash: string;
+  author_username: string;
+  review_status: 'draft' | 'under_review' | 'finalized' | 'superseded';
+  reviewed_by_username: string | null;
+  approved_by_username: string | null;
+  finalization_timestamp: string | null;
+  amendment_reason: string | null;
+  created_at: string | null;
+}
+
+export interface ForensicCaseDetail {
+  case: ForensicCaseItem;
+  evidence: ForensicEvidenceItem[];
+  custody_chain: EvidenceCustodyEventItem[];
+  timeline: {
+    case_code: string;
+    timezone_note: string;
+    total_events: number;
+    delayed_offline_events: number;
+    timeline: ForensicTimelineEntry[];
+    unobserved_gaps: Array<{
+      gap_start: string;
+      gap_end: string;
+      duration_seconds: number;
+      reason: string;
+    }>;
+  };
+  correlation: {
+    case_code: string;
+    evidence_count: number;
+    correlations: ForensicCorrelationItem[];
+  };
+  attribution: {
+    case_code: string;
+    automated_guilt_determination: boolean;
+    policy_notice: string;
+    assessments: ForensicAttributionItem[];
+  };
+  findings: ForensicFindingItem[];
+  reports: ForensicReportItem[];
+}

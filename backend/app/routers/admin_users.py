@@ -44,7 +44,7 @@ class AdminCreateUserIn(BaseModel):
     email: str = Field(min_length=5, max_length=180, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     full_name: str = Field(min_length=2, max_length=140)
     password: str = Field(min_length=8, max_length=200)
-    role_code: Literal["SUPER_ADMIN", "EXAM_TRUSTEE", "SETTER", "CENTRE_ADMIN"]
+    role_code: Literal["SUPER_ADMIN", "EXAM_TRUSTEE", "SETTER", "CENTRE_ADMIN", "INVESTIGATOR"]
     centre_id: int | None = None
     setter_id: int | None = None
     trustee_id: int | None = None

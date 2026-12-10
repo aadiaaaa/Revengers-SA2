@@ -47,6 +47,7 @@ ROLE_DEFINITIONS: list[tuple[str, str, str, str]] = [
     ("CENTRE_ADMIN", "Centre Administrator", "Manage a single assigned centre's staff, candidates, server, and packages.", "/centre"),
     ("INVIGILATOR", "Room Invigilator", "Monitor assigned exam rooms, record attendance, and flag incidents.", "/invigilator"),
     ("STUDENT", "Examination Candidate", "Access assigned examination session, save responses, and submit.", "/student"),
+    ("INVESTIGATOR", "Forensic Investigator", "Inspect assigned Ghost Forensics cases, verify evidence chains, and draft findings.", "/forensics"),
 ]
 
 PERMISSION_DEFINITIONS: list[tuple[str, str, str, str, str]] = [
@@ -82,6 +83,8 @@ PERMISSION_DEFINITIONS: list[tuple[str, str, str, str, str]] = [
     ("student.results.read", "Read Own Published Results", "student", "read", "View own published examination results and performance breakdown"),
     ("results.manage", "Manage Results & Publication", "results", "write", "Evaluate candidate responses, inspect reports, and publish exam results"),
     ("sentinel.manage", "Manage Ghost Sentinel Security", "sentinel", "write", "Monitor all centres/devices, investigate security incidents, and manage escalations"),
+    ("forensics.investigate", "Conduct Forensic Investigations", "forensics", "write", "Inspect assigned forensic cases, collect/verify evidence, annotate, draft findings and reports"),
+    ("forensics.admin", "Govern Forensic Investigations", "forensics", "admin", "Create/assign forensic cases, review findings, finalize reports, and close cases"),
     ("centre.sentinel.read", "Read Centre Sentinel Status", "centre_sentinel", "read", "View own centre security events, agent health, and alerts"),
     ("invigilator.sentinel.alerts", "Read Exam-Critical Alerts", "invigilator_sentinel", "read", "View examination-critical security alerts scoped to assigned centre"),
     ("audit.read_global", "Read Global Audit Logs", "audit", "read", "View platform-wide audit trail"),
@@ -120,6 +123,9 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, list[str]] = {
         "student.exam.read",
         "student.exam.submit",
         "student.results.read",
+    ],
+    "INVESTIGATOR": [
+        "forensics.investigate",
     ],
 }
 
@@ -500,6 +506,7 @@ def _resolve_dev_demo_password(role_code: str) -> str:
         "CENTRE_ADMIN": "GhostCentre!2026",
         "INVIGILATOR": "GhostInvig!2026",
         "STUDENT": "GhostStudent!2026",
+        "INVESTIGATOR": "GhostForensics!2026",
     }
     return dev_defaults[role_code]
 
@@ -751,6 +758,18 @@ def seed_dev_rbac_accounts(db: Session) -> dict[str, Any] | None:
                         responses_json={},
                     )
                 )
+
+    # 7. Dedicated Forensic Investigator account (Phase 4 GHOST FORENSICS)
+    invst_pw = _resolve_dev_demo_password("INVESTIGATOR")
+    _ensure_user_row(
+        db,
+        username="investigator1",
+        email="investigator1@ghostpaper.exam",
+        full_name="Lead Digital Forensics Investigator",
+        password=invst_pw,
+        role=roles["INVESTIGATOR"],
+    )
+    created_accounts.append(("INVESTIGATOR", "investigator1", "investigator1@ghostpaper.exam", invst_pw, "Assigned Forensic Cases"))
 
     db.commit()
 

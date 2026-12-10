@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -756,7 +757,7 @@ class Role(Base):
     __tablename__ = "roles"
     __table_args__ = (
         CheckConstraint(
-            "code IN ('SUPER_ADMIN', 'EXAM_TRUSTEE', 'SETTER', 'CENTRE_ADMIN', 'INVIGILATOR', 'STUDENT')",
+            "code IN ('SUPER_ADMIN', 'EXAM_TRUSTEE', 'SETTER', 'CENTRE_ADMIN', 'INVIGILATOR', 'STUDENT', 'INVESTIGATOR')",
             name="ck_roles_code",
         ),
     )
@@ -800,7 +801,7 @@ class User(Base):
     __table_args__ = (
         CheckConstraint("status IN ('active', 'suspended')", name="ck_users_status"),
         CheckConstraint(
-            "role_code IN ('SUPER_ADMIN', 'EXAM_TRUSTEE', 'SETTER', 'CENTRE_ADMIN', 'INVIGILATOR', 'STUDENT')",
+            "role_code IN ('SUPER_ADMIN', 'EXAM_TRUSTEE', 'SETTER', 'CENTRE_ADMIN', 'INVIGILATOR', 'STUDENT', 'INVESTIGATOR')",
             name="ck_users_role_code",
         ),
         Index("ix_users_role_status", "role_code", "status"),
@@ -1753,3 +1754,270 @@ class RegenerationAuditEvent(Base):
     note: Mapped[str] = mapped_column(Text, nullable=False)
     details_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: GHOST FORENSICS — Cases, Immutable Evidence, Custody, Findings & Reports
+# ---------------------------------------------------------------------------
+class ForensicCase(Base):
+    __tablename__ = "forensic_cases"
+    __table_args__ = (
+        CheckConstraint(
+            "severity IN ('medium', 'high', 'critical')",
+            name="ck_forensic_cases_severity",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'under_investigation', 'awaiting_review', 'closed')",
+            name="ck_forensic_cases_status",
+        ),
+        CheckConstraint(
+            "trigger_source IN ('auto_compromise', 'auto_tamper', 'auto_containment', 'auto_critical_escalation', 'manual')",
+            name="ck_forensic_cases_trigger_source",
+        ),
+        Index(
+            "uq_forensic_cases_primary_incident",
+            "incident_id",
+            unique=True,
+            postgresql_where=text(
+                "incident_id IS NOT NULL AND allow_multiple_for_incident = false AND status <> 'closed'"
+            ),
+        ),
+        Index("ix_forensic_cases_status", "status", "created_at"),
+        Index("ix_forensic_cases_centre", "centre_id", "status"),
+        Index("ix_forensic_cases_investigator", "assigned_investigator_user_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_uid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, index=True)
+    case_code: Mapped[str] = mapped_column(String(48), unique=True, nullable=False, index=True)
+    incident_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("security_incidents.id", ondelete="SET NULL"), nullable=True
+    )
+    containment_request_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("containment_requests.id", ondelete="SET NULL"), nullable=True
+    )
+    exam_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("exams.id", ondelete="SET NULL"), nullable=True
+    )
+    centre_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="SET NULL"), nullable=True
+    )
+    paper_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("papers.id", ondelete="SET NULL"), nullable=True
+    )
+    paper_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    title: Mapped[str] = mapped_column(String(220), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False, default="high")
+    trigger_source: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="open")
+    allow_multiple_for_incident: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    assigned_investigator_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    assigned_investigator_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_by_username: Mapped[str] = mapped_column(String(80), nullable=False, default="system-forensics")
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_activity_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    closure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    final_findings_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    integrity_warning: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    integrity_warning_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class ForensicEvidence(Base):
+    __tablename__ = "forensic_evidence"
+    __table_args__ = (
+        CheckConstraint(
+            "integrity_status IN ('verified', 'unverified', 'compromised')",
+            name="ck_forensic_evidence_integrity_status",
+        ),
+        CheckConstraint(
+            "preservation_status IN ('preserved', 'verified', 'unverified', 'compromised', 'missing_source')",
+            name="ck_forensic_evidence_preservation_status",
+        ),
+        UniqueConstraint("case_id", "source_table", "source_record_id", name="uq_forensic_evidence_case_source"),
+        Index("ix_forensic_evidence_case_cat", "case_id", "category"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    evidence_uid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, index=True)
+    evidence_code: Mapped[str] = mapped_column(String(48), unique=True, nullable=False, index=True)
+    case_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("forensic_cases.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    category: Mapped[str] = mapped_column(String(48), nullable=False)
+    source_system: Mapped[str] = mapped_column(String(48), nullable=False)
+    source_table: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_record_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    original_snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    original_content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    evidence_integrity_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    collection_timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    source_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    collector_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    collector_username: Mapped[str] = mapped_column(String(80), nullable=False, default="system-forensics")
+    preservation_status: Mapped[str] = mapped_column(String(24), nullable=False, default="preserved")
+    integrity_status: Mapped[str] = mapped_column(String(24), nullable=False, default="verified")
+    sentinel_chain_verified: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class EvidenceCustodyEvent(Base):
+    __tablename__ = "evidence_custody_events"
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('collected', 'inspected', 'verified', 'exported', 'transferred', 'annotated_ref', 'flagged_compromised')",
+            name="ck_evidence_custody_action",
+        ),
+        UniqueConstraint("evidence_id", "sequence_number", name="uq_evidence_custody_seq"),
+        Index("ix_evidence_custody_case_ts", "case_id", "timestamp"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    evidence_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("forensic_evidence.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    case_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("forensic_cases.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    sequence_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    actor_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_username: Mapped[str] = mapped_column(String(80), nullable=False)
+    actor_role: Mapped[str] = mapped_column(String(32), nullable=False, default="SYSTEM")
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    previous_custody_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    current_custody_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    signature_algorithm: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    signature_b64: Mapped[str | None] = mapped_column(Text, nullable=True)
+    signing_key_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class ForensicAnnotation(Base):
+    __tablename__ = "forensic_annotations"
+    __table_args__ = (
+        Index("ix_forensic_annotations_evidence", "evidence_id", "version_number"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    annotation_uid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False)
+    case_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("forensic_cases.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    evidence_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("forensic_evidence.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    parent_annotation_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("forensic_annotations.id", ondelete="SET NULL"), nullable=True
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    author_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    author_username: Mapped[str] = mapped_column(String(80), nullable=False)
+    author_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class ForensicFinding(Base):
+    __tablename__ = "forensic_findings"
+    __table_args__ = (
+        CheckConstraint(
+            "confidence_level IN ('insufficient_evidence', 'low', 'moderate', 'high')",
+            name="ck_forensic_findings_confidence",
+        ),
+        CheckConstraint(
+            "review_status IN ('draft', 'submitted_for_review', 'verified', 'rejected')",
+            name="ck_forensic_findings_review_status",
+        ),
+        Index("ix_forensic_findings_case", "case_id", "review_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    finding_uid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False)
+    finding_code: Mapped[str] = mapped_column(String(48), unique=True, nullable=False)
+    case_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("forensic_cases.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    category: Mapped[str] = mapped_column(String(48), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    supporting_evidence_ids_json: Mapped[list[int]] = mapped_column(JSONB, nullable=False, default=list)
+    contradicting_evidence_ids_json: Mapped[list[int]] = mapped_column(JSONB, nullable=False, default=list)
+    confidence_level: Mapped[str] = mapped_column(String(32), nullable=False, default="low")
+    investigation_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    investigator_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    investigator_username: Mapped[str] = mapped_column(String(80), nullable=False)
+    review_status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
+    reviewed_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class ForensicReport(Base):
+    __tablename__ = "forensic_reports"
+    __table_args__ = (
+        CheckConstraint(
+            "review_status IN ('draft', 'under_review', 'finalized', 'superseded')",
+            name="ck_forensic_reports_review_status",
+        ),
+        UniqueConstraint("case_id", "version_number", name="uq_forensic_reports_case_ver"),
+        Index("ix_forensic_reports_case", "case_id", "version_number"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    report_uid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False)
+    report_code: Mapped[str] = mapped_column(String(48), unique=True, nullable=False)
+    case_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("forensic_cases.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    parent_report_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("forensic_reports.id", ondelete="SET NULL"), nullable=True
+    )
+    report_content_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    evidence_ids_json: Mapped[list[int]] = mapped_column(JSONB, nullable=False, default=list)
+    integrity_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    author_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    author_username: Mapped[str] = mapped_column(String(80), nullable=False)
+    review_status: Mapped[str] = mapped_column(String(24), nullable=False, default="draft")
+    reviewed_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    approved_by_username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    finalization_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    amendment_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )

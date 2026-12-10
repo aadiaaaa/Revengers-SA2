@@ -18,6 +18,13 @@ import type {
   EvaluateResultsResponse,
   Exam,
   ExportedCommitmentBundle,
+  ForensicAnnotationItem,
+  ForensicCaseDetail,
+  ForensicCaseItem,
+  ForensicEvidenceItem,
+  ForensicFindingItem,
+  ForensicReportItem,
+  ForensicsOverview,
   GenerationJob,
   HealthStatus,
   LockdownOverview,
@@ -625,4 +632,141 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ activation_note: activationNote || null }),
     }),
+
+  // GHOST FORENSICS Phase 4 — Digital Forensics Investigation Workspace
+  getForensicsOverview: () => request<ForensicsOverview>('/forensics/overview'),
+  listForensicCases: (params?: { status?: string; severity?: string; search?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== 'all') qs.set('status', params.status);
+    if (params?.severity && params.severity !== 'all') qs.set('severity', params.severity);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    const q = qs.toString();
+    return request<ForensicCaseItem[]>(`/forensics/cases${q ? `?${q}` : ''}`);
+  },
+  createForensicCase: (body: {
+    title: string;
+    description: string;
+    severity?: 'medium' | 'high' | 'critical';
+    incident_id?: number;
+    centre_id?: number;
+    paper_id?: number;
+    paper_version?: number;
+    allow_multiple_for_incident?: boolean;
+    assigned_investigator_user_id?: number;
+  }) =>
+    request<ForensicCaseDetail>('/forensics/cases', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getForensicCaseDetail: (caseId: number) =>
+    request<ForensicCaseDetail>(`/forensics/cases/${caseId}`),
+  assignForensicInvestigator: (caseId: number, investigator_user_id: number) =>
+    request<ForensicCaseDetail>(`/forensics/cases/${caseId}/assign`, {
+      method: 'POST',
+      body: JSON.stringify({ investigator_user_id }),
+    }),
+  collectForensicEvidence: (caseId: number) =>
+    request<{ collected_now: number; missing_sources: string[]; case_detail: ForensicCaseDetail }>(
+      `/forensics/cases/${caseId}/collect`,
+      { method: 'POST' },
+    ),
+  inspectForensicEvidence: (caseId: number, evidenceId: number) =>
+    request<ForensicEvidenceItem>(`/forensics/cases/${caseId}/evidence/${evidenceId}/inspect`, {
+      method: 'POST',
+    }),
+  verifyForensicEvidence: (caseId: number, evidenceId: number) =>
+    request<{
+      evidence: ForensicEvidenceItem;
+      content_hash_valid: boolean;
+      envelope_hash_valid: boolean;
+      custody_chain_valid: boolean;
+      source_record_present: boolean;
+      sentinel_chain_valid: boolean | null;
+      failure_reasons: string[];
+    }>(`/forensics/cases/${caseId}/evidence/${evidenceId}/verify`, { method: 'POST' }),
+  annotateForensicEvidence: (
+    caseId: number,
+    evidenceId: number,
+    body: { content: string; parent_annotation_id?: number },
+  ) =>
+    request<ForensicAnnotationItem>(
+      `/forensics/cases/${caseId}/evidence/${evidenceId}/annotations`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  exportForensicEvidence: (caseId: number, evidenceId: number, reason: string) =>
+    request<{
+      exported_at: string;
+      case_code: string;
+      evidence: ForensicEvidenceItem;
+      sanitization_notice: string;
+    }>(`/forensics/cases/${caseId}/evidence/${evidenceId}/export`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  createForensicFinding: (
+    caseId: number,
+    body: {
+      category: string;
+      title: string;
+      description: string;
+      supporting_evidence_ids: number[];
+      contradicting_evidence_ids: number[];
+      confidence_level: 'insufficient_evidence' | 'low' | 'moderate' | 'high';
+      investigation_notes: string;
+    },
+  ) =>
+    request<ForensicFindingItem>(`/forensics/cases/${caseId}/findings`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  reviewForensicFinding: (
+    caseId: number,
+    findingId: number,
+    review_status: 'draft' | 'submitted_for_review' | 'verified' | 'rejected',
+    review_note: string,
+  ) =>
+    request<ForensicFindingItem>(`/forensics/cases/${caseId}/findings/${findingId}/review`, {
+      method: 'PATCH',
+      body: JSON.stringify({ review_status, review_note }),
+    }),
+  generateForensicReport: (
+    caseId: number,
+    body: {
+      executive_summary: string;
+      recommendations: string[];
+      amendment_reason?: string;
+    },
+  ) =>
+    request<ForensicReportItem>(`/forensics/cases/${caseId}/reports`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  finalizeForensicReport: (caseId: number, reportId: number, approval_note?: string) =>
+    request<ForensicReportItem>(`/forensics/cases/${caseId}/reports/${reportId}/finalize`, {
+      method: 'POST',
+      body: JSON.stringify({ approval_note: approval_note || null }),
+    }),
+  closeForensicCase: (caseId: number, closure_reason: string, final_findings_summary: string) =>
+    request<ForensicCaseDetail>(`/forensics/cases/${caseId}/close`, {
+      method: 'POST',
+      body: JSON.stringify({ closure_reason, final_findings_summary }),
+    }),
+  downloadForensicReportPdf: async (caseId: number, reportId: number, filename: string) => {
+    const tok = getStoredAccessToken();
+    const res = await fetch(`${API_BASE}/forensics/cases/${caseId}/reports/${reportId}/pdf`, {
+      headers: tok ? { Authorization: `Bearer ${tok}` } : {},
+    });
+    if (!res.ok) {
+      throw new ApiError(`Failed to export PDF (${res.status})`, res.status);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
 };

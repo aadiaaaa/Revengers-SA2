@@ -1,0 +1,47 @@
+import { FileSearch, UserCheck } from 'lucide-react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { AccountProfileView } from '../../components/AccountProfileView';
+import { PortalShell } from '../../components/PortalShell';
+import { ForensicsPage } from '../ForensicsPage';
+import type { DatabaseHealthState } from '../../types/api';
+import type { AuthenticatedUser } from '../../types/rbac';
+
+interface InvestigatorPortalAppProps {
+  user: AuthenticatedUser;
+  dbState: DatabaseHealthState;
+  onLogout: () => void;
+  onRefreshUser: () => Promise<void>;
+}
+
+const INVESTIGATOR_NAV = [
+  { to: '/forensics', label: 'Assigned Cases', icon: FileSearch },
+  { to: '/forensics/profile', label: 'Profile & Security', icon: UserCheck },
+];
+
+export function InvestigatorPortalApp({
+  user,
+  dbState,
+  onLogout,
+  onRefreshUser,
+}: InvestigatorPortalAppProps) {
+  return (
+    <PortalShell
+      portalTitle="Ghost Forensics"
+      roleLabel="Forensic Investigator"
+      scopeBadge="Assigned Investigations"
+      user={user}
+      dbState={dbState}
+      navItems={INVESTIGATOR_NAV}
+      onLogout={onLogout}
+    >
+      <Routes>
+        <Route index element={<ForensicsPage isInvestigatorOnly />} />
+        <Route
+          path="profile"
+          element={<AccountProfileView user={user} onUserUpdated={onRefreshUser} />}
+        />
+        <Route path="*" element={<Navigate to="/forensics" replace />} />
+      </Routes>
+    </PortalShell>
+  );
+}
