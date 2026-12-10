@@ -525,7 +525,7 @@ export const studentApi = {
       remaining_seconds: number;
     }>('/student/exam/start', { method: 'POST' }),
   getExam: () => portalFetch<StudentExamPayload>('/student/exam'),
-  saveAnswers: (responses: Record<string, 'A' | 'B' | 'C' | 'D'>) =>
+  saveAnswers: (responses: Record<string, 'A' | 'B' | 'C' | 'D'>, questionTimings?: Record<string, number>) =>
     portalFetch<{
       assignment_id: number;
       exam_state: string;
@@ -533,15 +533,21 @@ export const studentApi = {
       answered_count: number;
       remaining_seconds: number;
       server_time: string;
-    }>('/student/exam/save', { method: 'POST', body: JSON.stringify({ responses }) }),
-  submitExam: (responses: Record<string, 'A' | 'B' | 'C' | 'D'>) =>
+    }>('/student/exam/save', {
+      method: 'POST',
+      body: JSON.stringify({ responses, question_timings: questionTimings ?? {} }),
+    }),
+  submitExam: (responses: Record<string, 'A' | 'B' | 'C' | 'D'>, questionTimings?: Record<string, number>) =>
     portalFetch<{
       assignment_id: number;
       exam_state: string;
       submission_status: string;
       answered_count: number;
       submitted_at: string;
-    }>('/student/exam/submit', { method: 'POST', body: JSON.stringify({ responses }) }),
+    }>('/student/exam/submit', {
+      method: 'POST',
+      body: JSON.stringify({ responses, question_timings: questionTimings ?? {} }),
+    }),
   listResults: () =>
     portalFetch<{ items: StudentPublishedResultItem[] }>('/student/results'),
   getResultDetail: (assignmentId: number) =>

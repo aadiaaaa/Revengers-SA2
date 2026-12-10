@@ -42,6 +42,7 @@ StudentExamState = Literal[
 
 class SaveAnswersIn(BaseModel):
     responses: dict[str, Literal["A", "B", "C", "D"]] = Field(default_factory=dict)
+    question_timings: dict[str, float] = Field(default_factory=dict)
 
 
 def _utc_now() -> datetime:
@@ -697,6 +698,12 @@ def save_student_answers(
         if k.isdigit():
             merged[k] = v
     assign.responses_json = merged
+    if payload.question_timings:
+        merged_t = dict(assign.question_timings_json or {})
+        for k, sec in payload.question_timings.items():
+            if k.isdigit() and sec >= 0.0:
+                merged_t[k] = round(float(sec), 2)
+        assign.question_timings_json = merged_t
     db.commit()
     return {
         "assignment_id": assign.id,
@@ -755,6 +762,12 @@ def submit_student_exam(
 
     now = _utc_now()
     assign.responses_json = merged
+    if payload.question_timings:
+        merged_t = dict(assign.question_timings_json or {})
+        for k, sec in payload.question_timings.items():
+            if k.isdigit() and sec >= 0.0:
+                merged_t[k] = round(float(sec), 2)
+        assign.question_timings_json = merged_t
     assign.submission_status = "submitted"
     assign.submitted_at = now
 

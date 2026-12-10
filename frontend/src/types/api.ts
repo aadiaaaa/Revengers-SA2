@@ -1753,3 +1753,75 @@ export interface LeakMatchResult {
   ranked_candidates: LeakMatchCandidate[];
   created_at: string;
 }
+
+// --- Stage 3: GHOST PULSE Statistical Anomaly Engine ---
+export interface PulseFindingItem {
+  id: number;
+  finding_code: string;
+  finding_type: 'centre_anomaly' | 'student_person_fit' | 'collusion_pair';
+  centre_id: number;
+  student_id: number | null;
+  partner_student_id: number | null;
+  risk_score: number;
+  z_score: number;
+  p_value: number;
+  fdr_q_value: number;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  review_status: 'advisory' | 'confirmed_review' | 'dismissed';
+  details: Record<string, unknown>;
+  reviewed_by: string | null;
+  review_note: string | null;
+}
+
+export interface PulseCentreSummary {
+  centre_id: number;
+  centre_code: string;
+  centre_name: string;
+  submission_count: number;
+  observed_accuracy: number;
+  paper_difficulty_expected_accuracy: number;
+  difficulty_controlled_residual: number;
+  centre_residual_z: number;
+  mean_person_fit_z: number;
+  mean_fast_leak_signal: number;
+  aberrant_student_fraction: number;
+  significant_collusion_pairs: number;
+  risk_score: number;
+  severity: string;
+  flagged: boolean;
+}
+
+export interface PulseAnalysisRunItem {
+  id: number;
+  run_code: string;
+  exam_id: number;
+  status: 'completed' | 'insufficient_data' | 'failed';
+  submission_count: number;
+  centre_count: number;
+  question_count: number;
+  timing_coverage_pct: number;
+  flagged_centres_count: number;
+  flagged_pairs_count: number;
+  summary: {
+    timing_telemetry_available?: boolean;
+    timing_coverage_pct?: number;
+    policy_notice?: string;
+    centre_summaries?: PulseCentreSummary[];
+    note?: string;
+  };
+  irt_items: Array<{
+    question_id: number;
+    question_code: string;
+    difficulty: string;
+    n_obs: number;
+    a: number;
+    b: number;
+    c: number;
+    b_std_err: number;
+    empirical_p: number;
+  }>;
+  advisory_incident_ids: number[];
+  triggered_by: string;
+  created_at: string;
+  findings: PulseFindingItem[];
+}

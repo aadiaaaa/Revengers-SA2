@@ -1042,6 +1042,7 @@ class ExaminationAssignment(Base):
     attendance_status: Mapped[str] = mapped_column(String(24), nullable=False, default="present")
     submission_status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_started")
     responses_json: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, default=dict)
+    question_timings_json: Mapped[dict[str, float]] = mapped_column(JSONB, nullable=False, default=dict)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -2187,3 +2188,80 @@ class LeakMatchReport(Base):
     merkle_proof_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_by_username: Mapped[str] = mapped_column(String(80), nullable=False, default="custodian-admin")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Stage 3: GHOST PULSE — Post-Exam Statistical Cheating & Leak Detection
+# ---------------------------------------------------------------------------
+class PulseAnalysisRun(Base):
+    __tablename__ = "pulse_analysis_runs"
+    __table_args__ = (
+        CheckConstraint("status IN ('completed', 'insufficient_data', 'failed')", name="ck_pulse_run_status"),
+        Index("ix_pulse_run_exam_created", "exam_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="completed")
+    submission_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    centre_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    question_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    timing_coverage_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    flagged_centres_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    flagged_pairs_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    summary_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    irt_items_json: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    advisory_incident_ids_json: Mapped[list[int]] = mapped_column(JSONB, nullable=False, default=list)
+    triggered_by: Mapped[str] = mapped_column(String(80), nullable=False, default="custodian-admin")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    findings: Mapped[list["PulseFinding"]] = relationship(
+        "PulseFinding",
+        back_populates="run",
+        order_by="PulseFinding.risk_score.desc()",
+        cascade="all, delete-orphan",
+    )
+
+
+class PulseFinding(Base):
+    __tablename__ = "pulse_findings"
+    __table_args__ = (
+        CheckConstraint(
+            "finding_type IN ('centre_anomaly', 'student_person_fit', 'collusion_pair')",
+            name="ck_pulse_finding_type",
+        ),
+        CheckConstraint("severity IN ('low', 'medium', 'high', 'critical')", name="ck_pulse_finding_severity"),
+        CheckConstraint(
+            "review_status IN ('advisory', 'confirmed_review', 'dismissed')",
+            name="ck_pulse_finding_review_status",
+        ),
+        Index("ix_pulse_findings_run_type", "run_id", "finding_type"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    finding_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    run_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("pulse_analysis_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    finding_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False)
+    student_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("students.id", ondelete="SET NULL"), nullable=True
+    )
+    partner_student_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("students.id", ondelete="SET NULL"), nullable=True
+    )
+    risk_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    z_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    p_value: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    fdr_q_value: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False, default="low")
+    review_status: Mapped[str] = mapped_column(String(24), nullable=False, default="advisory")
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    reviewed_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    run: Mapped[PulseAnalysisRun] = relationship("PulseAnalysisRun", back_populates="findings")

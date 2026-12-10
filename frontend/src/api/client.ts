@@ -44,6 +44,7 @@ import type {
   PaperVersionListResponse,
   PublicVerificationKey,
   PublishResultsResponse,
+  PulseAnalysisRunItem,
   QuarantineRecordItem,
   Question,
   QuestionListResponse,
@@ -882,4 +883,22 @@ export const api = {
     }
     return (await res.json()) as LeakMatchResult;
   },
+
+  // Stage 3: GHOST PULSE Statistical Anomaly Engine
+  runPulseAnalysis: (examId: number, createAdvisoryIncidents = true) =>
+    request<PulseAnalysisRunItem>(`/pulse/exams/${examId}/analyze`, {
+      method: 'POST',
+      body: JSON.stringify({ create_advisory_incidents: createAdvisoryIncidents }),
+    }),
+  listPulseRuns: (examId: number) =>
+    request<PulseAnalysisRunItem[]>(`/pulse/exams/${examId}/runs`),
+  reviewPulseFinding: (
+    findingId: number,
+    decision: 'confirmed_review' | 'dismissed',
+    note: string
+  ) =>
+    request<{ id: number; finding_code: string; review_status: string }>(`/pulse/findings/${findingId}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, note }),
+    }),
 };

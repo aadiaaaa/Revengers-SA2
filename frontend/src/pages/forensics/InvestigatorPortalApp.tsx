@@ -4,6 +4,7 @@ import { AccountProfileView } from '../../components/AccountProfileView';
 import { PortalShell } from '../../components/PortalShell';
 import { ForensicsPage } from '../ForensicsPage';
 import { PaperTraceabilityPage } from '../PaperTraceabilityPage';
+import { PulseAnalyticsPage } from '../PulseAnalyticsPage';
 import type { DatabaseHealthState } from '../../types/api';
 import type { AuthenticatedUser } from '../../types/rbac';
 
@@ -17,6 +18,7 @@ interface InvestigatorPortalAppProps {
 const INVESTIGATOR_NAV = [
   { to: '/forensics', label: 'Assigned Cases', icon: FileSearch },
   { to: '/forensics/traceability', label: 'Paper Traceability', icon: FileSearch },
+  { to: '/forensics/pulse', label: 'Ghost Pulse', icon: FileSearch },
   { to: '/forensics/profile', label: 'Profile & Security', icon: UserCheck },
 ];
 
@@ -39,6 +41,7 @@ export function InvestigatorPortalApp({
       <Routes>
         <Route index element={<ForensicsPage isInvestigatorOnly />} />
         <Route path="traceability" element={<PaperTraceabilityPage />} />
+        <Route path="pulse" element={<PulseAnalyticsPage />} />
         <Route
           path="profile"
           element={<AccountProfileView user={user} onUserUpdated={onRefreshUser} />}

@@ -254,10 +254,13 @@ export function StudentPortalApp({
     }
   }
 
-  async function handlePersistAnswers(nextResponses: Record<string, 'A' | 'B' | 'C' | 'D'>) {
+  async function handlePersistAnswers(
+    nextResponses: Record<string, 'A' | 'B' | 'C' | 'D'>,
+    questionTimings?: Record<string, number>,
+  ) {
     setSaving(true);
     try {
-      await studentApi.saveAnswers(nextResponses);
+      await studentApi.saveAnswers(nextResponses, questionTimings);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to save responses.');
       await Promise.all([loadOverview(), loadExam()]);
@@ -266,11 +269,14 @@ export function StudentPortalApp({
     }
   }
 
-  async function handleConfirmSubmit(finalResponses: Record<string, 'A' | 'B' | 'C' | 'D'>) {
+  async function handleConfirmSubmit(
+    finalResponses: Record<string, 'A' | 'B' | 'C' | 'D'>,
+    questionTimings?: Record<string, number>,
+  ) {
     setSaving(true);
     setActionError(null);
     try {
-      const res = await studentApi.submitExam(finalResponses);
+      const res = await studentApi.submitExam(finalResponses, questionTimings);
       setJustSubmitted({
         examTitle: examData?.exam_title ?? overview?.assignment?.exam_title ?? 'Examination',
         submittedAt: res.submitted_at,
@@ -565,8 +571,8 @@ function StudentExamWorkspace({
   } | null;
   onLoad: () => void;
   onSetAnswers: React.Dispatch<React.SetStateAction<Record<string, 'A' | 'B' | 'C' | 'D'>>>;
-  onPersistAnswers: (next: Record<string, 'A' | 'B' | 'C' | 'D'>) => Promise<void>;
-  onConfirmSubmit: (finalResponses: Record<string, 'A' | 'B' | 'C' | 'D'>) => Promise<void>;
+  onPersistAnswers: (next: Record<string, 'A' | 'B' | 'C' | 'D'>, timings?: Record<string, number>) => Promise<void>;
+  onConfirmSubmit: (finalResponses: Record<string, 'A' | 'B' | 'C' | 'D'>, timings?: Record<string, number>) => Promise<void>;
   onBackToCurrentPaper: () => void;
 }) {
   const assignId = examData?.assignment_id ?? overview?.assignment?.assignment_id ?? 0;
@@ -581,6 +587,17 @@ function StudentExamWorkspace({
     assignId ? readPersistedSet(markedKey) : new Set(),
   );
   const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const timingsRef = useRef<Record<string, number>>({});
+  const lastViewRef = useRef<{ pos: string; startedAtMs: number } | null>(null);
+
+  const flushActiveTiming = useCallback(() => {
+    const cur = lastViewRef.current;
+    if (!cur) return {};
+    const deltaSec = Math.max(0.1, (Date.now() - cur.startedAtMs) / 1000);
+    timingsRef.current[cur.pos] = Number(((timingsRef.current[cur.pos] ?? 0) + deltaSec).toFixed(2));
+    cur.startedAtMs = Date.now();
+    return { ...timingsRef.current };
+  }, []);
 
   useEffect(() => {
     if (!examData && !error) {
@@ -621,9 +638,12 @@ function StudentExamWorkspace({
 
   useEffect(() => {
     if (activeQuestion) {
-      markVisited(String(activeQuestion.position));
+      flushActiveTiming();
+      const posStr = String(activeQuestion.position);
+      lastViewRef.current = { pos: posStr, startedAtMs: Date.now() };
+      markVisited(posStr);
     }
-  }, [activeQuestion, markVisited]);
+  }, [activeQuestion, flushActiveTiming, markVisited]);
 
   const counts = useMemo(() => {
     const total = questions.length;
@@ -785,7 +805,8 @@ function StudentExamWorkspace({
   }
 
   async function handleSaveAndNext() {
-    await onPersistAnswers(answers);
+    const tSnapshot = flushActiveTiming();
+    await onPersistAnswers(answers, tSnapshot);
     if (currentIdx < questions.length - 1) {
       setCurrentIdx((idx) => idx + 1);
     }
@@ -1078,7 +1099,8 @@ function StudentExamWorkspace({
               onClick={(e) => {
                 e.preventDefault();
                 if (saving) return;
-                void onConfirmSubmit(answers).then(() => setShowSubmitModal(false));
+                const tSnapshot = flushActiveTiming();
+                void onConfirmSubmit(answers, tSnapshot).then(() => setShowSubmitModal(false));
               }}
             >
               {saving ? 'Submitting...' : 'Confirm Submission'}
