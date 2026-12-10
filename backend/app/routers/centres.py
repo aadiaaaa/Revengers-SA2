@@ -7,11 +7,16 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import require_admin_custodian
 from app.database import get_db
 from app.models import Centre
 from app.schemas import CentreCreate, CentreListResponse, CentreOut
 
-router = APIRouter(prefix="/api/centres", tags=["centres"])
+router = APIRouter(
+    prefix="/api/centres",
+    tags=["centres"],
+    dependencies=[Depends(require_admin_custodian)],
+)
 
 
 @router.get("", response_model=CentreListResponse)

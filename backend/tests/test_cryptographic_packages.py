@@ -136,15 +136,15 @@ def test_manifest_signing_and_tamper_detection() -> None:
 # 4. Package Creation, Separation, Security Boundaries & Scale (500 Centres)
 # ---------------------------------------------------------------------------
 
-def _ensure_500_papers_exist(client: TestClient) -> int:
-    jobs = client.get("/api/factory/jobs").json()
+def _ensure_500_papers_exist(admin_client) -> int:
+    jobs = admin_client.get("/api/factory/jobs").json()
     completed = [j for j in jobs if j["status"] == "completed" and j["generated_papers"] == 500]
     if completed:
         return completed[0]["id"]
 
-    client.post("/api/factory/seed-benchmark?reset=true")
-    exams = client.get("/api/exams").json()
-    gen = client.post(
+    admin_client.post("/api/factory/seed-benchmark?reset=true")
+    exams = admin_client.get("/api/exams").json()
+    gen = admin_client.post(
         "/api/factory/generate",
         json={"exam_id": exams[0]["id"], "seed": 202601, "paper_count": 500, "run_async": False},
     )
@@ -152,14 +152,14 @@ def _ensure_500_papers_exist(client: TestClient) -> int:
     return gen.json()["id"]
 
 
-def test_single_package_separation_cross_centre_isolation_and_retry(client: TestClient) -> None:
-    job_id = _ensure_500_papers_exist(client)
-    papers = client.get(f"/api/papers?job_id={job_id}&page=1&page_size=5").json()["items"]
+def test_single_package_separation_cross_centre_isolation_and_retry(admin_client) -> None:
+    job_id = _ensure_500_papers_exist(admin_client)
+    papers = admin_client.get(f"/api/papers?job_id={job_id}&page=1&page_size=5").json()["items"]
     p1 = papers[0]
     p2 = papers[1]
 
     # Generate package for CTR-001
-    gen1 = client.post(f"/api/crypto/packages/generate/{p1['id']}")
+    gen1 = admin_client.post(f"/api/crypto/packages/generate/{p1['id']}")
     assert gen1.status_code == 201, gen1.text
     pkg1 = gen1.json()
     assert pkg1["centre_id"] == p1["centre_id"]
@@ -180,20 +180,20 @@ def test_single_package_separation_cross_centre_isolation_and_retry(client: Test
     assert "correct_option" not in serialized_pkg
 
     # Safe retry without force_new_version reuses version 1 cleanly
-    retry_resp = client.post(f"/api/crypto/packages/generate/{p1['id']}")
+    retry_resp = admin_client.post(f"/api/crypto/packages/generate/{p1['id']}")
     assert retry_resp.status_code == 201
     assert retry_resp.json()["id"] == pkg1["id"]
     assert retry_resp.json()["package_version"] == 1
 
     # Explicit new version increments cleanly
-    v2_resp = client.post(f"/api/crypto/packages/generate/{p1['id']}", json={"force_new_version": True})
+    v2_resp = admin_client.post(f"/api/crypto/packages/generate/{p1['id']}", json={"force_new_version": True})
     assert v2_resp.status_code == 201
     pkg1_v2 = v2_resp.json()
     assert pkg1_v2["package_version"] == 2
     assert pkg1_v2["questions_nonce_b64"] != pkg1["questions_nonce_b64"]
 
     # Student/centre distribution endpoint exposes ciphertext only (no plaintext answers or questions)
-    dist_resp = client.get(f"/api/crypto/packages/{pkg1_v2['id']}/distribution")
+    dist_resp = admin_client.get(f"/api/crypto/packages/{pkg1_v2['id']}/distribution")
     assert dist_resp.status_code == 200
     dist = dist_resp.json()
     assert dist["release_status"] == "locked"
@@ -237,11 +237,11 @@ def test_single_package_separation_cross_centre_isolation_and_retry(client: Test
             )
 
 
-def test_500_centre_bulk_encryption_and_tamper_detection(client: TestClient) -> None:
-    job_id = _ensure_500_papers_exist(client)
+def test_500_centre_bulk_encryption_and_tamper_detection(admin_client) -> None:
+    job_id = _ensure_500_papers_exist(admin_client)
 
     # Bulk encrypt all 500 centre papers
-    bulk_resp = client.post(
+    bulk_resp = admin_client.post(
         "/api/crypto/packages/generate-bulk",
         json={"job_id": job_id, "force_new_version": False},
     )
@@ -255,7 +255,7 @@ def test_500_centre_bulk_encryption_and_tamper_detection(client: TestClient) -> 
     )
 
     # Verify status summary shows 500/500 encrypted, signed, verified, locked
-    status_resp = client.get(f"/api/crypto/status?job_id={job_id}")
+    status_resp = admin_client.get(f"/api/crypto/status?job_id={job_id}")
     assert status_resp.status_code == 200
     st = status_resp.json()
     assert st["total_papers"] == 500
@@ -267,7 +267,7 @@ def test_500_centre_bulk_encryption_and_tamper_detection(client: TestClient) -> 
     assert st["provider_metadata"]["is_hardware_kms"] is False
 
     # Bulk verify all 500 packages
-    verify_bulk = client.post("/api/crypto/packages/verify-bulk", json={"job_id": job_id})
+    verify_bulk = admin_client.post("/api/crypto/packages/verify-bulk", json={"job_id": job_id})
     assert verify_bulk.status_code == 200
     vb = verify_bulk.json()
     assert vb["total_verified_checked"] == 500
@@ -289,7 +289,7 @@ def test_500_centre_bulk_encryption_and_tamper_detection(client: TestClient) -> 
         assert len(derived_keys) == 500
 
         # Public key endpoint works
-        pk_resp = client.get("/api/crypto/public-key")
+        pk_resp = admin_client.get("/api/crypto/public-key")
         assert pk_resp.status_code == 200
         assert "BEGIN PUBLIC KEY" in pk_resp.json()["public_key_pem"]
 
@@ -306,7 +306,7 @@ def test_500_centre_bulk_encryption_and_tamper_detection(client: TestClient) -> 
         tampered_obj["encrypted_questions"]["ciphertext_b64"] = base64.b64encode(bytes(ct_bytes)).decode("ascii")
         storage.put_package(target_pkg.storage_key, json.dumps(tampered_obj).encode("utf-8"))
 
-        tamper_verify = client.post(f"/api/crypto/packages/{target_pkg.id}/verify")
+        tamper_verify = admin_client.post(f"/api/crypto/packages/{target_pkg.id}/verify")
         assert tamper_verify.status_code == 200
         tv = tamper_verify.json()
         assert tv["is_valid"] is False
@@ -316,7 +316,7 @@ def test_500_centre_bulk_encryption_and_tamper_detection(client: TestClient) -> 
 
         # Restore original valid bytes and re-verify cleanly
         storage.put_package(target_pkg.storage_key, original_bytes)
-        restore_verify = client.post(f"/api/crypto/packages/{target_pkg.id}/verify")
+        restore_verify = admin_client.post(f"/api/crypto/packages/{target_pkg.id}/verify")
         assert restore_verify.status_code == 200
         assert restore_verify.json()["is_valid"] is True
 

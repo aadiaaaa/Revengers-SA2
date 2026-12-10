@@ -314,7 +314,7 @@ export function PapersExplorerPage() {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <Link
-                        to={`/papers/${p.id}`}
+                        to={`/admin/papers/${p.id}`}
                         className="inline-flex items-center gap-1 font-medium text-blue-700 hover:text-blue-900"
                       >
                         Inspect

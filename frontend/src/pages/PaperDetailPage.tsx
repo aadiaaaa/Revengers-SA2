@@ -119,7 +119,7 @@ export function PaperDetailPage() {
   if (error || !paper) {
     return (
       <div className="space-y-4">
-        <Link to="/papers" className="inline-flex items-center gap-1.5 text-sm text-blue-700 hover:underline">
+        <Link to="/admin/papers" className="inline-flex items-center gap-1.5 text-sm text-blue-700 hover:underline">
           <ArrowLeft className="h-4 w-4" />
           Back to Centre Papers
         </Link>

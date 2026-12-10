@@ -5,11 +5,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.auth import require_admin_custodian
 from app.database import get_db
 from app.models import Question, Setter, Topic
 from app.schemas import SetterCreate, SetterOut, SetterUpdate
 
-router = APIRouter(prefix="/api/setters", tags=["setters"])
+router = APIRouter(
+    prefix="/api/setters",
+    tags=["setters"],
+    dependencies=[Depends(require_admin_custodian)],
+)
 
 
 def _setters_with_stats(db: Session, setter_id: int | None = None) -> list[SetterOut]:

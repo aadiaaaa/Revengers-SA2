@@ -206,17 +206,19 @@ def test_root_commitment_signing_and_key_separation() -> None:
 # ---------------------------------------------------------------------------
 
 def _ensure_500_encrypted_packages(client: TestClient) -> tuple[int, int]:
-    jobs = client.get("/api/factory/jobs").json()
+    hdrs = {"X-Admin-Token": settings.resolve_admin_api_token()}
+    jobs = client.get("/api/factory/jobs", headers=hdrs).json()
     completed = [j for j in jobs if j["status"] == "completed" and j["generated_papers"] == 500]
     if completed:
         job_id = completed[0]["id"]
         exam_id = completed[0]["exam_id"]
     else:
-        client.post("/api/factory/seed-benchmark?reset=true")
-        exams = client.get("/api/exams").json()
+        client.post("/api/factory/seed-benchmark?reset=true", headers=hdrs)
+        exams = client.get("/api/exams", headers=hdrs).json()
         exam_id = exams[0]["id"]
         gen = client.post(
             "/api/factory/generate",
+            headers=hdrs,
             json={"exam_id": exam_id, "seed": 202601, "paper_count": 500, "run_async": False},
         )
         assert gen.status_code == 201, gen.text
@@ -224,6 +226,7 @@ def _ensure_500_encrypted_packages(client: TestClient) -> tuple[int, int]:
 
     bulk_enc = client.post(
         "/api/crypto/packages/generate-bulk",
+        headers=hdrs,
         json={"job_id": job_id, "force_new_version": False},
     )
     assert bulk_enc.status_code == 200, bulk_enc.text
@@ -243,6 +246,12 @@ def test_500_centre_merkle_registry_commit_and_all_500_proofs(client: TestClient
         json={"exam_id": exam_id, "job_id": job_id},
     )
     assert wrong_auth.status_code == 403
+    non_ascii_auth = client.post(
+        "/api/registry",
+        headers=[(b"x-admin-token", b"bad\xa0token")],
+        json={"exam_id": exam_id, "job_id": job_id},
+    )
+    assert non_ascii_auth.status_code == 403
 
     # Authorized commit succeeds
     resp = client.post(

@@ -13,6 +13,7 @@ import type {
   Exam,
   ExportedCommitmentBundle,
   GenerationJob,
+  HealthStatus,
   MerkleProofSibling,
   PackageVerificationResult,
   PaperDetail,
@@ -33,6 +34,8 @@ import type {
   VerifyInclusionProofResult,
 } from '../types/api';
 
+import { getStoredAccessToken } from './authClient';
+
 const API_BASE = '/api';
 
 export class ApiError extends Error {
@@ -45,9 +48,17 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const isFormData = init?.body instanceof FormData;
-  const headers: HeadersInit = isFormData
-    ? { ...(init?.headers || {}) }
-    : { 'Content-Type': 'application/json', ...(init?.headers || {}) };
+  const sessionTok = getStoredAccessToken();
+  const baseHeaders: Record<string, string> = isFormData
+    ? {}
+    : { 'Content-Type': 'application/json' };
+  if (sessionTok) {
+    baseHeaders.Authorization = `Bearer ${sessionTok}`;
+  }
+  const headers: HeadersInit = {
+    ...baseHeaders,
+    ...((init?.headers as Record<string, string>) || {}),
+  };
 
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -74,7 +85,50 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => request<{ status: string; database: string; postgres_version: string }>('/health'),
+  health: async (): Promise<HealthStatus> => {
+    try {
+      const res = await fetch(`${API_BASE}/health`);
+      let body: Partial<HealthStatus> = {};
+      try {
+        body = (await res.json()) as Partial<HealthStatus>;
+      } catch {
+        // Non-JSON response (e.g. Vite proxy 500 when backend process is down or starting)
+      }
+      if (body.db_state) {
+        return body as HealthStatus;
+      }
+      if (!res.ok) {
+        return {
+          status: 'offline',
+          db_state: 'offline',
+          database: 'postgresql',
+          postgres_version: '',
+          migrations_current: false,
+          detail:
+            res.status === 500
+              ? 'Backend API unreachable or still starting (Vite proxy 500).'
+              : `Health check failed with HTTP ${res.status}.`,
+        };
+      }
+      return {
+        status: body.status ?? 'ok',
+        db_state: 'online',
+        database: body.database ?? 'postgresql',
+        postgres_version: body.postgres_version ?? '',
+        migrations_current: body.migrations_current ?? true,
+        detail: body.detail ?? null,
+      };
+    } catch {
+      return {
+        status: 'offline',
+        db_state: 'offline',
+        database: 'postgresql',
+        postgres_version: '',
+        migrations_current: false,
+        detail: 'Unable to reach Ghost Paper 2.0 API server.',
+      };
+    }
+  },
 
   getOverview: (examId?: number) =>
     request<DashboardOverview>(`/dashboard/overview${examId ? `?exam_id=${examId}` : ''}`),
@@ -112,6 +166,18 @@ export const api = {
     form.append('file', file);
     return request<BulkImportResult>('/questions/import', { method: 'POST', body: form });
   },
+
+  // Centres
+  listCentres: (params?: { page?: number; page_size?: number; search?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.page_size) qs.set('page_size', String(params.page_size));
+    if (params?.search) qs.set('search', params.search);
+    const qStr = qs.toString();
+    return request<{ items: Array<{ id: number; code: string; name: string; city: string; region: string; capacity: number; connectivity_mode: string; is_active: boolean }>; total: number }>(`/centres${qStr ? `?${qStr}` : ''}`);
+  },
+  createCentre: (body: { code: string; name: string; city: string; region: string; capacity?: number }) =>
+    request('/centres', { method: 'POST', body: JSON.stringify(body) }),
 
   // Exams
   listExams: () => request<Exam[]>('/exams'),
@@ -273,10 +339,14 @@ export const api = {
       '/release/offline/prestage',
       { method: 'POST', headers: { 'X-Admin-Token': adminToken }, body: JSON.stringify(body) }
     ),
-  listReleaseTokens: (requestId: number, params?: { search?: string; connectivity_mode?: string }) => {
+  listReleaseTokens: (
+    requestId: number,
+    params?: { search?: string; connectivity_mode?: string; limit?: number }
+  ) => {
     const qs = new URLSearchParams({ request_id: String(requestId) });
     if (params?.search) qs.set('search', params.search);
     if (params?.connectivity_mode) qs.set('connectivity_mode', params.connectivity_mode);
+    qs.set('limit', String(params?.limit ?? 500));
     return request<ReleaseToken[]>(`/release/tokens?${qs.toString()}`);
   },
   getCentreReleaseDashboard: (params: Record<string, string | number | undefined>) => {

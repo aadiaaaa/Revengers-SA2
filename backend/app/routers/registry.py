@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import hmac
 import math
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.auth import require_admin_custodian
 from app.database import get_db
 from app.models import (
     AssignmentRegistry,
@@ -45,35 +44,6 @@ from app.services.root_signer import (
 )
 
 router = APIRouter(prefix="/api/registry", tags=["merkle-registry"])
-
-
-def require_admin_custodian(
-    authorization: str | None = Header(default=None),
-    x_admin_token: str | None = Header(default=None),
-) -> str:
-    """
-    Authenticate administrative custodian actions via Bearer token or X-Admin-Token.
-    Returns an actor identifier for audit attribution.
-    """
-    token: str | None = None
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
-    elif x_admin_token:
-        token = x_admin_token.strip()
-
-    if not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Administrative authorization token required.",
-        )
-
-    expected_token = settings.resolve_admin_api_token()
-    if not hmac.compare_digest(token, expected_token):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Invalid administrative authorization token.",
-        )
-    return "authenticated-custodian"
 
 
 def _to_commitment_out(c: AssignmentRegistryCommitment | None) -> RegistryCommitmentOut | None:
@@ -157,9 +127,14 @@ def create_registry(
             initiated_by=payload.initiated_by,
         )
     except RegistryConflictError as exc:
+        db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except RegistryValidationError as exc:
+        db.rollback()
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    except CommitmentArchiveError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
     exam = db.get(Exam, reg.exam_id)
     comm = db.scalar(

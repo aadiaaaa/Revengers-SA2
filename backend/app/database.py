@@ -3,13 +3,16 @@ from __future__ import annotations
 import atexit
 import logging
 from pathlib import Path
-from typing import Generator
+from typing import Any, Generator
 
+from alembic.config import Config as AlembicConfig
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.config import settings
+from app.config import BACKEND_DIR, settings
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +24,14 @@ class Base(DeclarativeBase):
 _pg_server = None
 _engine: Engine | None = None
 _SessionLocal: sessionmaker[Session] | None = None
+_db_lifecycle_state: str = "starting"
+_db_lifecycle_detail: str | None = None
+
+
+def set_db_lifecycle_state(state: str, detail: str | None = None) -> None:
+    global _db_lifecycle_state, _db_lifecycle_detail
+    _db_lifecycle_state = state
+    _db_lifecycle_detail = detail
 
 
 def _ensure_database_exists(base_uri: str, db_name: str) -> str:
@@ -157,3 +168,110 @@ def check_postgres_health() -> str:
     with engine.connect() as conn:
         version = conn.execute(text("SELECT version()")).scalar_one()
     return str(version)
+
+
+def get_database_health() -> dict[str, Any]:
+    """
+    Inspect live PostgreSQL connectivity and Alembic migration head alignment.
+    Returns structured status without mutating database state.
+    """
+    alembic_cfg = AlembicConfig(str(BACKEND_DIR / "alembic.ini"))
+    alembic_cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    head_rev = ScriptDirectory.from_config(alembic_cfg).get_current_head()
+
+    if _db_lifecycle_state == "starting":
+        return {
+            "status": "starting",
+            "db_state": "starting",
+            "database": "postgresql",
+            "postgres_version": "",
+            "alembic_revision": None,
+            "alembic_head": head_rev,
+            "migrations_current": False,
+            "detail": _db_lifecycle_detail or "Backend database initialization in progress.",
+        }
+
+    if _db_lifecycle_state == "error" and _engine is None:
+        return {
+            "status": "error",
+            "db_state": "error",
+            "database": "postgresql",
+            "postgres_version": "",
+            "alembic_revision": None,
+            "alembic_head": head_rev,
+            "migrations_current": False,
+            "detail": _db_lifecycle_detail or "Database initialization failed.",
+        }
+
+    if _engine is None:
+        return {
+            "status": "offline",
+            "db_state": "offline",
+            "database": "postgresql",
+            "postgres_version": "",
+            "alembic_revision": None,
+            "alembic_head": head_rev,
+            "migrations_current": False,
+            "detail": _db_lifecycle_detail or "PostgreSQL engine is not initialized.",
+        }
+
+    try:
+        with _engine.connect() as conn:
+            version = str(conn.execute(text("SELECT version()")).scalar_one())
+            current_rev = conn.execute(
+                text(
+                    "SELECT version_num FROM alembic_version LIMIT 1"
+                )
+            ).scalar_one_or_none()
+    except SQLAlchemyError as exc:
+        msg = str(exc.orig) if getattr(exc, "orig", None) is not None else str(exc)
+        lower_msg = msg.lower()
+        is_offline = any(
+            marker in lower_msg
+            for marker in ("connection refused", "could not connect", "server closed", "timeout")
+        )
+        return {
+            "status": "offline" if is_offline else "error",
+            "db_state": "offline" if is_offline else "error",
+            "database": "postgresql",
+            "postgres_version": "",
+            "alembic_revision": None,
+            "alembic_head": head_rev,
+            "migrations_current": False,
+            "detail": msg,
+        }
+    except Exception as exc:
+        return {
+            "status": "error",
+            "db_state": "error",
+            "database": "postgresql",
+            "postgres_version": "",
+            "alembic_revision": None,
+            "alembic_head": head_rev,
+            "migrations_current": False,
+            "detail": str(exc),
+        }
+
+    migrations_current = current_rev == head_rev
+    if not migrations_current:
+        return {
+            "status": "migration_required",
+            "db_state": "migration_required",
+            "database": "postgresql",
+            "postgres_version": version.split(",")[0],
+            "alembic_revision": current_rev,
+            "alembic_head": head_rev,
+            "migrations_current": False,
+            "detail": f"Database schema revision ({current_rev}) differs from head ({head_rev}).",
+        }
+
+    return {
+        "status": "ok",
+        "db_state": "online",
+        "database": "postgresql",
+        "postgres_version": version.split(",")[0],
+        "alembic_revision": current_rev,
+        "alembic_head": head_rev,
+        "migrations_current": True,
+        "detail": None,
+    }

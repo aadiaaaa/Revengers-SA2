@@ -156,6 +156,7 @@ def test_clean_environment_fresh_clone_simulation_and_restart_persistence() -> N
         base_env["PACKAGE_STORAGE_DIR"] = str(sandbox / ".packages")
         base_env["COMMITMENT_ARCHIVE_DIR"] = str(sandbox / ".commitments")
         base_env["TRUSTEE_KEYS_DIR"] = str(sandbox / ".keys" / "trustees")
+        base_env["TRUSTEE_SECRETS_DIR"] = str(sandbox / "secrets")
         base_env["CENTRE_VAULTS_DIR"] = str(sandbox / ".centre_vaults")
 
         state_file = sandbox / "phase1_state.json"
@@ -173,23 +174,23 @@ logging.getLogger().setLevel(logging.INFO)
 
 with TestClient(app) as client:
     assert client.get('/api/health').status_code == 200
-    seed = client.post('/api/factory/seed-benchmark?reset=false')
+    admin_token = settings.resolve_admin_api_token()
+    headers = {{'X-Admin-Token': admin_token}}
+    seed = client.post('/api/factory/seed-benchmark?reset=false', headers=headers)
     assert seed.status_code == 200
     assert seed.json()['questions'] == 3000
 
-    exams = client.get('/api/exams').json()
+    exams = client.get('/api/exams', headers=headers).json()
     exam_id = exams[0]['id']
-    gen = client.post('/api/factory/generate', json={{'exam_id': exam_id, 'seed': 202601, 'run_async': False}})
+    gen = client.post('/api/factory/generate', headers=headers, json={{'exam_id': exam_id, 'seed': 202601, 'run_async': False}})
     assert gen.status_code == 201, gen.text
     job_id = gen.json()['id']
     assert gen.json()['generated_papers'] == 500
 
-    bulk_enc = client.post('/api/crypto/packages/generate-bulk', json={{'job_id': job_id, 'force_new_version': False}})
+    bulk_enc = client.post('/api/crypto/packages/generate-bulk', headers=headers, json={{'job_id': job_id, 'force_new_version': False}})
     assert bulk_enc.status_code == 200, bulk_enc.text
     assert bulk_enc.json()['created_count'] == 500
 
-    admin_token = settings.resolve_admin_api_token()
-    headers = {{'X-Admin-Token': admin_token}}
     reg = client.post('/api/registry', headers=headers, json={{'exam_id': exam_id, 'job_id': job_id, 'initiated_by': 'fresh-clone-custodian'}})
     assert reg.status_code == 201, reg.text
     reg_id = reg.json()['id']
@@ -269,11 +270,12 @@ req_id = {state['req_id']}
 with TestClient(app) as client:
     assert settings.resolve_master_secret() == expected_master
     assert settings.resolve_admin_api_token() == expected_token
+    headers = {{'X-Admin-Token': expected_token}}
 
-    papers = client.get(f'/api/papers?job_id={{job_id}}&page=1&page_size=25').json()
+    papers = client.get(f'/api/papers?job_id={{job_id}}&page=1&page_size=25', headers=headers).json()
     assert papers['total'] == 500
 
-    ver_pkgs = client.post('/api/crypto/packages/verify-bulk', json={{'job_id': job_id}})
+    ver_pkgs = client.post('/api/crypto/packages/verify-bulk', headers=headers, json={{'job_id': job_id}})
     assert ver_pkgs.status_code == 200, ver_pkgs.text
     assert ver_pkgs.json()['verified_count'] == 500
 

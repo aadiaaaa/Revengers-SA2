@@ -4,12 +4,17 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
+from app.auth import require_admin_custodian
 from app.database import get_db
 from app.models import Centre, Exam, GenerationJob, Paper, Question, Setter, Topic
 from app.schemas import DashboardOverviewOut, ExamOut, GenerationJobOut
 from app.services.validation import validate_question_bank
 
-router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
+router = APIRouter(
+    prefix="/api/dashboard",
+    tags=["dashboard"],
+    dependencies=[Depends(require_admin_custodian)],
+)
 
 
 @router.get("/overview", response_model=DashboardOverviewOut)

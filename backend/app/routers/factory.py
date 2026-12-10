@@ -4,13 +4,20 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, s
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth import require_admin_custodian
+from app.config import settings
 from app.database import get_db, get_session_factory
 from app.models import Exam, GenerationJob
 from app.schemas import GenerationJobOut, GenerationRequest
 from app.services.paper_generator import PaperGenerationError, generate_papers_for_job
+from app.services.rbac_service import seed_dev_rbac_accounts
 from app.services.seeder import seed_benchmark_dataset
 
-router = APIRouter(prefix="/api/factory", tags=["factory"])
+router = APIRouter(
+    prefix="/api/factory",
+    tags=["factory"],
+    dependencies=[Depends(require_admin_custodian)],
+)
 
 
 def _to_job_out(job: GenerationJob, exam: Exam | None) -> GenerationJobOut:
@@ -62,7 +69,10 @@ def trigger_seed_benchmark(
     reset: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> dict:
-    return seed_benchmark_dataset(db, reset=reset)
+    res = seed_benchmark_dataset(db, reset=reset)
+    if not settings.is_production:
+        seed_dev_rbac_accounts(db)
+    return res
 
 
 @router.post("/generate", response_model=GenerationJobOut, status_code=status.HTTP_201_CREATED)

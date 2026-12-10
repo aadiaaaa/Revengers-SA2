@@ -6,6 +6,8 @@
 **/.packages/
 **/.commitments/
 **/.centre_vaults/
+backend/secrets/*
+!backend/secrets/README.md
 *.pem
 *.key
 *.p12
@@ -18,6 +20,7 @@ __pycache__/
 .pytest_cache/
 backend/.pgdata/
 backend/.pgdata.log
+backend/.pgdata_backups/
 *.db
 *.sqlite
 *.sqlite3

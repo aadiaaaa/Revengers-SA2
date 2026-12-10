@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -21,12 +21,59 @@ import { StatusBadge } from '../components/StatusBadge';
 import type {
   AssignmentRegistry,
   CentreReleaseDashboardResponse,
+  CentreReleaseDashboardRow,
   Exam,
   ReleaseEvent,
   ReleaseRequest,
   ReleaseToken,
   Trustee,
 } from '../types/api';
+
+const RELEASE_CACHE_KEY = 'ghost_paper_release_ledger_cache_v1';
+const PAGE_SIZE = 25;
+
+interface CachedReleaseLedgerSnapshot {
+  syncedAt: string;
+  selectedExamId?: number;
+  exams: Exam[];
+  registries: AssignmentRegistry[];
+  trustees: Trustee[];
+  requests: ReleaseRequest[];
+  activeRequestId: number | null;
+  summary: CentreReleaseDashboardResponse['summary'];
+  allCentreRows: CentreReleaseDashboardRow[];
+}
+
+function readReleaseCache(): CachedReleaseLedgerSnapshot | null {
+  try {
+    const raw = window.localStorage.getItem(RELEASE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedReleaseLedgerSnapshot;
+    if (!Array.isArray(parsed.allCentreRows)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeReleaseCache(snapshot: CachedReleaseLedgerSnapshot): void {
+  try {
+    window.localStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+function deduplicateCentreRows(rows: CentreReleaseDashboardRow[]): CentreReleaseDashboardRow[] {
+  const seen = new Set<number>();
+  const out: CentreReleaseDashboardRow[] = [];
+  for (const row of rows) {
+    if (seen.has(row.centre_id)) continue;
+    seen.add(row.centre_id);
+    out.push(row);
+  }
+  return out;
+}
 
 export function ReleaseControlPage() {
   const [exams, setExams] = useState<Exam[]>([]);
@@ -35,7 +82,8 @@ export function ReleaseControlPage() {
   const [requests, setRequests] = useState<ReleaseRequest[]>([]);
   const [activeRequest, setActiveRequest] = useState<ReleaseRequest | null>(null);
   const [tokens, setTokens] = useState<ReleaseToken[]>([]);
-  const [centreDash, setCentreDash] = useState<CentreReleaseDashboardResponse | null>(null);
+  const [centreSummary, setCentreSummary] = useState<CentreReleaseDashboardResponse['summary'] | null>(null);
+  const [allCentreRows, setAllCentreRows] = useState<CentreReleaseDashboardRow[]>([]);
   const [events, setEvents] = useState<ReleaseEvent[]>([]);
 
   const [selectedExamId, setSelectedExamId] = useState<number | undefined>(undefined);
@@ -51,17 +99,52 @@ export function ReleaseControlPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+  const [browserOffline, setBrowserOffline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+  const [usingCachedSnapshot, setUsingCachedSnapshot] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
-  const loadAll = useCallback(async () => {
+  const applyCachedSnapshot = useCallback((cache: CachedReleaseLedgerSnapshot) => {
+    setExams(cache.exams);
+    setRegistries(cache.registries);
+    setTrustees(cache.trustees);
+    setRequests(cache.requests);
+    if (cache.selectedExamId !== undefined) {
+      setSelectedExamId(cache.selectedExamId);
+    }
+    const matchedReq = cache.activeRequestId
+      ? cache.requests.find((r) => r.id === cache.activeRequestId) ?? cache.requests[0] ?? null
+      : cache.requests[0] ?? null;
+    setActiveRequest(matchedReq);
+    setCentreSummary(cache.summary);
+    setAllCentreRows(deduplicateCentreRows(cache.allCentreRows));
+    setUsingCachedSnapshot(true);
+    setLastSyncedAt(cache.syncedAt);
+  }, []);
+
+  const loadAll = useCallback(async (preferredRequestId?: number) => {
     setLoading(true);
     setError(null);
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const cache = readReleaseCache();
+      if (cache) {
+        applyCachedSnapshot(cache);
+      } else {
+        setError('Network signal unavailable and no cached centre ledger exists yet.');
+      }
+      setLoading(false);
+      return;
+    }
+
     try {
       const [examList, regList, trList, reqList, evList] = await Promise.all([
         api.listExams(),
         api.listRegistries(),
         api.listTrustees(),
         api.listReleaseRequests(),
-        api.listReleaseEvents(25),
+        api.listReleaseEvents(25).catch(() => [] as ReleaseEvent[]),
       ]);
       setExams(examList);
       setRegistries(regList);
@@ -69,43 +152,91 @@ export function ReleaseControlPage() {
       setRequests(reqList);
       setEvents(evList);
 
-      if (!selectedExamId && examList.length > 0) {
-        setSelectedExamId(examList[0].id);
+      const effectiveExamId = selectedExamId ?? examList[0]?.id;
+      if (!selectedExamId && effectiveExamId !== undefined) {
+        setSelectedExamId(effectiveExamId);
       }
 
-      const currentReq = activeRequest
-        ? reqList.find((r) => r.id === activeRequest.id) ?? reqList[0] ?? null
+      const committedForExam =
+        regList.find((r) => r.exam_id === effectiveExamId && r.status === 'committed') ??
+        regList[0] ??
+        null;
+
+      const targetReqId = preferredRequestId ?? activeRequest?.id;
+      const currentReq = targetReqId
+        ? reqList.find((r) => r.id === targetReqId) ?? reqList[0] ?? null
         : reqList[0] ?? null;
       setActiveRequest(currentReq);
 
       const [dashRes, tokList] = await Promise.all([
         api.getCentreReleaseDashboard({
           request_id: currentReq?.id,
-          connectivity_mode: modeFilter || undefined,
-          search: search || undefined,
-          page,
-          page_size: 25,
+          registry_id: currentReq?.registry_id ?? committedForExam?.id,
+          page: 1,
+          page_size: 1000,
         }),
         currentReq?.status === 'authorized'
-          ? api.listReleaseTokens(currentReq.id, {
-              connectivity_mode: modeFilter || undefined,
-              search: search || undefined,
-            })
+          ? api.listReleaseTokens(currentReq.id, { limit: 500 })
           : Promise.resolve([]),
       ]);
-      setCentreDash(dashRes);
+
+      const uniqueRows = deduplicateCentreRows(dashRes.items);
+      const syncedAt = new Date().toISOString();
+      setCentreSummary(dashRes.summary);
+      setAllCentreRows(uniqueRows);
       setTokens(tokList);
+      setUsingCachedSnapshot(false);
+      setLastSyncedAt(syncedAt);
+
+      writeReleaseCache({
+        syncedAt,
+        selectedExamId: effectiveExamId,
+        exams: examList,
+        registries: regList,
+        trustees: trList,
+        requests: reqList,
+        activeRequestId: currentReq?.id ?? null,
+        summary: dashRes.summary,
+        allCentreRows: uniqueRows,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load release control room.');
+      const cache = readReleaseCache();
+      if (cache && cache.allCentreRows.length > 0) {
+        applyCachedSnapshot(cache);
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to load release control room.');
+      }
     } finally {
       setLoading(false);
     }
-  }, [selectedExamId, activeRequest, modeFilter, search, page]);
+  }, [selectedExamId, activeRequest, applyCachedSnapshot]);
 
   useEffect(() => {
     void loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modeFilter, search, page]);
+  }, []);
+
+  useEffect(() => {
+    const onOffline = () => {
+      setBrowserOffline(true);
+      const cache = readReleaseCache();
+      if (cache && allCentreRows.length === 0) {
+        applyCachedSnapshot(cache);
+      } else {
+        setUsingCachedSnapshot(true);
+      }
+    };
+    const onOnline = () => {
+      setBrowserOffline(false);
+      void loadAll();
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [allCentreRows.length, applyCachedSnapshot, loadAll]);
 
   const requireToken = () => {
     if (!adminToken.trim()) {
@@ -122,8 +253,9 @@ export function ReleaseControlPage() {
     setError(null);
     setBanner(null);
     try {
-      await api.bootstrapTrustees(tok);
-      setBanner('Registered 5 release trustees with independent Ed25519 verification keys.');
+      const registered = await api.bootstrapTrustees(tok);
+      setTrustees(registered);
+      setBanner(`Registered ${registered.length} release trustees with independent Ed25519 verification keys.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to bootstrap trustees.');
@@ -167,7 +299,7 @@ export function ReleaseControlPage() {
       );
       setActiveRequest(created);
       setBanner(`Created release request ${created.request_code} (quorum: 3-of-5 trustees).`);
-      await loadAll();
+      await loadAll(created.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create release request.');
     } finally {
@@ -283,6 +415,44 @@ export function ReleaseControlPage() {
   const approvalsByTrustee = new Map(activeRequest?.approvals.map((a) => [a.trustee_id, a]) ?? []);
   const quorumReached = (activeRequest?.approval_count ?? 0) >= (activeRequest?.quorum_required ?? 3);
 
+  const computedSummary = useMemo(() => {
+    if (centreSummary) {
+      return centreSummary;
+    }
+    const onlineCount = allCentreRows.filter((r) => r.connectivity_mode === 'online').length;
+    const offlineCount = allCentreRows.filter((r) => r.connectivity_mode === 'offline').length;
+    return {
+      total_centres: allCentreRows.length,
+      online_centres: onlineCount,
+      offline_centres: offlineCount,
+      envelopes_ready: allCentreRows.filter((r) => r.envelope_ready).length,
+      offline_prestaged: allCentreRows.filter((r) => r.prestaged_offline).length,
+      tokens_issued: allCentreRows.filter((r) => r.token_issued).length,
+      unlocked_centres: allCentreRows.filter((r) => r.unlocked).length,
+    };
+  }, [centreSummary, allCentreRows]);
+
+  const filteredCentreRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allCentreRows.filter((row) => {
+      if (modeFilter && row.connectivity_mode !== modeFilter) return false;
+      if (!q) return true;
+      return (
+        row.centre_code.toLowerCase().includes(q) ||
+        row.centre_name.toLowerCase().includes(q) ||
+        row.city.toLowerCase().includes(q) ||
+        row.region.toLowerCase().includes(q)
+      );
+    });
+  }, [allCentreRows, modeFilter, search]);
+
+  const totalFilteredPages = Math.max(1, Math.ceil(filteredCentreRows.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalFilteredPages);
+  const pagedCentreRows = useMemo(() => {
+    const offset = (safePage - 1) * PAGE_SIZE;
+    return filteredCentreRows.slice(offset, offset + PAGE_SIZE);
+  }, [filteredCentreRows, safePage]);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -329,9 +499,27 @@ export function ReleaseControlPage() {
           <span>{banner}</span>
         </div>
       )}
+      {(browserOffline || usingCachedSnapshot) && (
+        <div className="flex items-start justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <div className="flex items-start gap-2">
+            <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <div>
+              <span className="font-semibold">
+                {browserOffline
+                  ? 'Browser Network Signal Unavailable — Offline Cache Active.'
+                  : 'Using Locally Cached Centre Snapshot.'}
+              </span>{' '}
+              Centre mode filtering (All / Online / Offline) and search continue operating locally on{' '}
+              <span className="font-mono font-semibold">{allCentreRows.length}</span> cached exam centres
+              {lastSyncedAt ? ` (synced ${new Date(lastSyncedAt).toLocaleTimeString()})` : ''}.
+            </div>
+          </div>
+          <span className="shrink-0 font-mono text-[11px] text-amber-800">Read-Only Cache</span>
+        </div>
+      )}
 
       {/* 4-Column Release Metrics Strip */}
-      {centreDash && (
+      {(allCentreRows.length > 0 || centreSummary) && (
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Release Metrics">
           <div className="rounded-lg border border-[#E2E8F0] bg-white p-4">
             <div className="text-xs font-medium text-slate-500">Trustee Quorum Policy</div>
@@ -359,12 +547,12 @@ export function ReleaseControlPage() {
             <div className="text-xs font-medium text-slate-500">Centre Topology</div>
             <div className="mt-1.5 flex items-baseline justify-between">
               <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-                {centreDash.summary.online_centres} / {centreDash.summary.offline_centres}
+                {computedSummary.online_centres} / {computedSummary.offline_centres}
               </span>
               <span className="font-mono text-xs text-slate-500">Online / Offline</span>
             </div>
             <div className="mt-2 font-mono text-[11px] text-slate-500">
-              {centreDash.summary.offline_prestaged} offline vaults pre-staged · {centreDash.summary.envelopes_ready} key envelopes
+              {computedSummary.offline_prestaged} offline vaults pre-staged · {computedSummary.envelopes_ready} key envelopes
             </div>
           </div>
 
@@ -372,7 +560,7 @@ export function ReleaseControlPage() {
             <div className="text-xs font-medium text-slate-500">Compact Binary Tokens</div>
             <div className="mt-1.5 flex items-baseline justify-between">
               <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-                {centreDash.summary.tokens_issued}
+                {computedSummary.tokens_issued}
               </span>
               <span className="font-mono text-xs text-emerald-700">
                 {tokens[0] ? `${tokens[0].token_byte_length} B / 200 B max` : '≤200 B binary'}
@@ -387,11 +575,11 @@ export function ReleaseControlPage() {
             <div className="text-xs font-medium text-slate-500">Centres Unlocked</div>
             <div className="mt-1.5 flex items-baseline justify-between">
               <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-                {centreDash.summary.unlocked_centres} / {centreDash.summary.total_centres}
+                {computedSummary.unlocked_centres} / {computedSummary.total_centres}
               </span>
               <StatusBadge
-                label={centreDash.summary.unlocked_centres > 0 ? 'Active Unlock' : 'All Locked'}
-                tone={centreDash.summary.unlocked_centres > 0 ? 'info' : 'warn'}
+                label={computedSummary.unlocked_centres > 0 ? 'Active Unlock' : 'All Locked'}
+                tone={computedSummary.unlocked_centres > 0 ? 'info' : 'warn'}
               />
             </div>
             <div className="mt-2 font-mono text-[11px] text-slate-500">
@@ -443,9 +631,9 @@ export function ReleaseControlPage() {
                   onChange={(e) => setReleaseScope(e.target.value)}
                   className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 >
-                  <option value="all_centres">All Centres (500)</option>
-                  <option value="online_only">Online Only (400)</option>
-                  <option value="offline_only">Offline Only (100)</option>
+                  <option value="all_centres">All Centres ({computedSummary.total_centres})</option>
+                  <option value="online_only">Online Only ({computedSummary.online_centres})</option>
+                  <option value="offline_only">Offline Only ({computedSummary.offline_centres})</option>
                 </select>
               </div>
             </div>
@@ -487,8 +675,10 @@ export function ReleaseControlPage() {
                   id="rel-active"
                   value={activeRequest?.id ?? ''}
                   onChange={(e) => {
-                    const found = requests.find((r) => r.id === Number(e.target.value)) ?? null;
+                    const nextId = Number(e.target.value);
+                    const found = requests.find((r) => r.id === nextId) ?? null;
                     setActiveRequest(found);
+                    void loadAll(nextId);
                   }}
                   className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
                 >
@@ -574,7 +764,7 @@ export function ReleaseControlPage() {
               className="flex w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
             >
               <HardDriveDownload className="h-4 w-4" />
-              Pre-Stage All Offline Centres (100 Vaults)
+              Pre-Stage All Offline Centres ({computedSummary.offline_centres} Vaults)
             </button>
           </div>
         </section>
@@ -660,61 +850,69 @@ export function ReleaseControlPage() {
       </div>
 
       {/* Centre Release & Offline/Online Unlock Explorer */}
-      {centreDash && (
-        <section className="overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
-          <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Centre Release &amp; Offline/Online Unlock Ledger ({centreDash.total.toLocaleString()} Centres)
-              </h2>
-              <p className="text-xs text-slate-500">
-                400 online + 100 offline centres. Both modes enforce identical Ed25519 token verification, Merkle checks, replay protection, and X25519 key unwrapping.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400" />
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
-                  }}
-                  placeholder="Search CTR-001 or CTR-401..."
-                  className="rounded-md border border-slate-300 py-1 pr-2.5 pl-8 text-xs"
-                />
-              </div>
-              <select
-                value={modeFilter}
+      <section className="overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
+        <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Centre Release &amp; Offline/Online Unlock Ledger ({filteredCentreRows.length.toLocaleString()} Centres)
+            </h2>
+            <p className="text-xs text-slate-500">
+              {computedSummary.online_centres} online + {computedSummary.offline_centres} offline centres ({computedSummary.total_centres} unique committed). Mode filter operates locally when offline.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="search"
+                value={search}
                 onChange={(e) => {
-                  setModeFilter(e.target.value);
+                  setSearch(e.target.value);
                   setPage(1);
                 }}
-                aria-label="Filter by connectivity mode"
-                className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs"
-              >
-                <option value="">All Modes (500)</option>
-                <option value="online">Online (400)</option>
-                <option value="offline">Offline (100)</option>
-              </select>
+                placeholder="Search CTR-001 or CTR-401..."
+                className="rounded-md border border-slate-300 py-1 pr-2.5 pl-8 text-xs"
+              />
             </div>
+            <select
+              value={modeFilter}
+              onChange={(e) => {
+                setModeFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter by connectivity mode"
+              className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs"
+            >
+              <option value="">All Modes ({computedSummary.total_centres})</option>
+              <option value="online">Online ({computedSummary.online_centres})</option>
+              <option value="offline">Offline ({computedSummary.offline_centres})</option>
+            </select>
           </div>
+        </div>
 
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-              <thead className="bg-slate-50 font-semibold text-slate-600">
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+            <thead className="bg-slate-50 font-semibold text-slate-600">
+              <tr>
+                <th className="px-4 py-3">Centre</th>
+                <th className="px-4 py-3">Mode</th>
+                <th className="px-4 py-3">Pre-Stage / Envelope</th>
+                <th className="px-4 py-3">Release Token</th>
+                <th className="px-4 py-3">Unlock State</th>
+                <th className="px-4 py-3 text-right">Verify &amp; Unlock</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {pagedCentreRows.length === 0 ? (
                 <tr>
-                  <th className="px-4 py-3">Centre</th>
-                  <th className="px-4 py-3">Mode</th>
-                  <th className="px-4 py-3">Pre-Stage / Envelope</th>
-                  <th className="px-4 py-3">Release Token</th>
-                  <th className="px-4 py-3">Unlock State</th>
-                  <th className="px-4 py-3 text-right">Verify &amp; Unlock</th>
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                    {loading && allCentreRows.length === 0
+                      ? 'Loading centre release ledger...'
+                      : 'No centres match the selected connectivity mode or search filter.'}
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {centreDash.items.map((row) => (
+              ) : (
+                pagedCentreRows.map((row) => (
                   <tr key={row.centre_id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-2.5">
                       <div className="font-mono font-semibold text-slate-900">{row.centre_code}</div>
@@ -763,11 +961,11 @@ export function ReleaseControlPage() {
                       {row.token_issued && !row.unlocked ? (
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={busy || (row.connectivity_mode === 'online' && browserOffline)}
                           onClick={() =>
                             void handleUnlockCentre(row.centre_id, row.centre_code, row.connectivity_mode)
                           }
-                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-40"
                         >
                           <Unlock className="h-3 w-3" />
                           {row.connectivity_mode === 'offline' ? 'Offline Unlock' : 'Online Unlock'}
@@ -780,39 +978,39 @@ export function ReleaseControlPage() {
                       )}
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
-          <div className="flex items-center justify-between border-t border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
-            <div className="tabular-nums">
-              Page <span className="font-mono font-semibold">{page}</span> of{' '}
-              <span className="font-mono font-semibold">{centreDash.total_pages}</span> ({centreDash.total} centres)
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                Prev
-              </button>
-              <button
-                type="button"
-                disabled={page >= centreDash.total_pages}
-                onClick={() => setPage((p) => Math.min(centreDash.total_pages, p + 1))}
-                className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-              >
-                Next
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
+        <div className="flex items-center justify-between border-t border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
+          <div className="tabular-nums">
+            Page <span className="font-mono font-semibold">{safePage}</span> of{' '}
+            <span className="font-mono font-semibold">{totalFilteredPages}</span> ({filteredCentreRows.length} centres)
           </div>
-        </section>
-      )}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              Prev
+            </button>
+            <button
+              type="button"
+              disabled={safePage >= totalFilteredPages}
+              onClick={() => setPage((p) => Math.min(totalFilteredPages, p + 1))}
+              className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+            >
+              Next
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* Release Audit Events */}
       <section className="overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">

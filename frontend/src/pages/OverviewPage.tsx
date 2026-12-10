@@ -99,7 +99,7 @@ export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPa
             Refresh
           </button>
           <Link
-            to="/factory"
+            to="/admin/factory"
             className="inline-flex items-center gap-1.5 rounded-md bg-[#0D1B2A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#192D45]"
           >
             <Play className="h-3.5 w-3.5" />
@@ -234,7 +234,7 @@ export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPa
               <p className="text-xs text-slate-500">Active question capacity across syllabus topics</p>
             </div>
             <Link
-              to="/topics"
+              to="/admin/topics"
               className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-900"
             >
               Manage topics
@@ -342,7 +342,7 @@ export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPa
                 </p>
               </div>
               <Link
-                to="/factory"
+                to="/admin/factory"
                 className="text-xs font-medium text-blue-700 hover:text-blue-900"
               >
                 Full report
@@ -371,7 +371,7 @@ export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPa
                 </p>
               </div>
               <Link
-                to="/papers"
+                to="/admin/papers"
                 className="text-xs font-medium text-blue-700 hover:text-blue-900"
               >
                 Explore papers

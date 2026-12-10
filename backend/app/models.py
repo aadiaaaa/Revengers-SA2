@@ -462,11 +462,15 @@ class Trustee(Base):
     email: Mapped[str] = mapped_column(String(180), unique=True, nullable=False)
     key_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     public_key_pem: Mapped[str] = mapped_column(Text, nullable=False)
+    api_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mfa_status: Mapped[str] = mapped_column(String(32), nullable=False, default="totp_enrolled")
+    last_authenticated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
     approvals: Mapped[list["TrusteeApproval"]] = relationship("TrusteeApproval", back_populates="trustee")
+    rejections: Mapped[list["TrusteeRejection"]] = relationship("TrusteeRejection", back_populates="trustee")
 
 
 class ReleaseRequest(Base):
@@ -477,7 +481,7 @@ class ReleaseRequest(Base):
             name="ck_release_requests_scope",
         ),
         CheckConstraint(
-            "status IN ('pending', 'authorized', 'expired', 'revoked')",
+            "status IN ('pending', 'authorized', 'rejected', 'expired', 'revoked')",
             name="ck_release_requests_status",
         ),
         CheckConstraint("quorum_required >= 3", name="ck_release_requests_quorum"),
@@ -514,6 +518,12 @@ class ReleaseRequest(Base):
         order_by="TrusteeApproval.approved_at.asc()",
         cascade="all, delete-orphan",
     )
+    rejections: Mapped[list["TrusteeRejection"]] = relationship(
+        "TrusteeRejection",
+        back_populates="release_request",
+        order_by="TrusteeRejection.rejected_at.asc()",
+        cascade="all, delete-orphan",
+    )
     certificate: Mapped["ReleaseCertificate | None"] = relationship(
         "ReleaseCertificate",
         back_populates="release_request",
@@ -546,6 +556,34 @@ class TrusteeApproval(Base):
 
     release_request: Mapped[ReleaseRequest] = relationship("ReleaseRequest", back_populates="approvals")
     trustee: Mapped[Trustee] = relationship("Trustee", back_populates="approvals")
+
+
+class TrusteeRejection(Base):
+    __tablename__ = "trustee_rejections"
+    __table_args__ = (
+        UniqueConstraint("release_request_id", "trustee_id", name="uq_trustee_rejections_req_trustee"),
+        UniqueConstraint("rejection_nonce", name="uq_trustee_rejections_nonce"),
+        CheckConstraint("length(trim(reason)) >= 3", name="ck_trustee_rejections_reason_non_empty"),
+        Index("ix_trustee_rejections_req", "release_request_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    release_request_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("release_requests.id", ondelete="CASCADE"), nullable=False
+    )
+    trustee_id: Mapped[int] = mapped_column(Integer, ForeignKey("trustees.id", ondelete="RESTRICT"), nullable=False)
+    key_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    rejection_nonce: Mapped[str] = mapped_column(String(64), nullable=False)
+    canonical_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    signature_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    signature_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    rejected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    release_request: Mapped[ReleaseRequest] = relationship("ReleaseRequest", back_populates="rejections")
+    trustee: Mapped[Trustee] = relationship("Trustee", back_populates="rejections")
 
 
 class ReleaseCertificate(Base):
@@ -676,5 +714,357 @@ class CentreReleaseEvent(Base):
     event_type: Mapped[str] = mapped_column(String(48), nullable=False)
     mode: Mapped[str] = mapped_column(String(16), nullable=False)
     outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+# --- Multi-Portal Authentication & RBAC Hierarchy ---
+
+class Role(Base):
+    __tablename__ = "roles"
+    __table_args__ = (
+        CheckConstraint(
+            "code IN ('SUPER_ADMIN', 'EXAM_TRUSTEE', 'SETTER', 'CENTRE_ADMIN', 'INVIGILATOR', 'STUDENT')",
+            name="ck_roles_code",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    portal_prefix: Mapped[str] = mapped_column(String(32), nullable=False)
+    is_system: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class Permission(Base):
+    __tablename__ = "permissions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    resource: Mapped[str] = mapped_column(String(48), nullable=False)
+    action: Mapped[str] = mapped_column(String(48), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class RolePermission(Base):
+    __tablename__ = "role_permissions"
+    __table_args__ = (
+        UniqueConstraint("role_id", "permission_id", name="uq_role_permissions_pair"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    role_id: Mapped[int] = mapped_column(Integer, ForeignKey("roles.id", ondelete="CASCADE"), nullable=False)
+    permission_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("permissions.id", ondelete="CASCADE"), nullable=False
+    )
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'suspended')", name="ck_users_status"),
+        CheckConstraint(
+            "role_code IN ('SUPER_ADMIN', 'EXAM_TRUSTEE', 'SETTER', 'CENTRE_ADMIN', 'INVIGILATOR', 'STUDENT')",
+            name="ck_users_role_code",
+        ),
+        Index("ix_users_role_status", "role_code", "status"),
+        Index("ix_users_centre", "centre_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(180), unique=True, nullable=False, index=True)
+    full_name: Mapped[str] = mapped_column(String(140), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role_id: Mapped[int] = mapped_column(Integer, ForeignKey("roles.id", ondelete="RESTRICT"), nullable=False)
+    role_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    mfa_secret_b32: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    centre_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="SET NULL"), nullable=True
+    )
+    setter_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("setters.id", ondelete="SET NULL"), nullable=True
+    )
+    trustee_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("trustees.id", ondelete="SET NULL"), nullable=True
+    )
+    must_reset_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class UserPermission(Base):
+    __tablename__ = "user_permissions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "permission_id", name="uq_user_permissions_pair"),
+        CheckConstraint("effect IN ('allow', 'deny')", name="ck_user_permissions_effect"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    permission_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("permissions.id", ondelete="CASCADE"), nullable=False
+    )
+    effect: Mapped[str] = mapped_column(String(16), nullable=False, default="allow")
+    granted_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+    __table_args__ = (
+        Index("ix_user_sessions_user_active", "user_id", "is_revoked", "expires_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id_hex: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    role_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    mfa_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    requested_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class Invigilator(Base):
+    __tablename__ = "invigilators"
+    __table_args__ = (
+        Index("ix_invigilators_centre", "centre_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    centre_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False
+    )
+    full_name: Mapped[str] = mapped_column(String(140), nullable=False)
+    email: Mapped[str] = mapped_column(String(180), unique=True, nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    assigned_room: Mapped[str] = mapped_column(String(64), nullable=False, default="HALL-A")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class Student(Base):
+    __tablename__ = "students"
+    __table_args__ = (
+        Index("ix_students_centre", "centre_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    candidate_code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    roll_number: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    centre_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False
+    )
+    full_name: Mapped[str] = mapped_column(String(140), nullable=False)
+    email: Mapped[str] = mapped_column(String(180), unique=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class CentreDevice(Base):
+    __tablename__ = "centre_devices"
+    __table_args__ = (
+        CheckConstraint(
+            "device_type IN ('local_server', 'proctor_terminal', 'student_workstation')",
+            name="ck_centre_devices_type",
+        ),
+        CheckConstraint(
+            "status IN ('online', 'offline', 'maintenance')",
+            name="ck_centre_devices_status",
+        ),
+        Index("ix_centre_devices_centre", "centre_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    centre_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False
+    )
+    device_code: Mapped[str] = mapped_column(String(48), unique=True, nullable=False)
+    device_type: Mapped[str] = mapped_column(String(32), nullable=False, default="local_server")
+    hostname: Mapped[str] = mapped_column(String(120), nullable=False)
+    ip_address: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="online")
+    last_heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class ExamSession(Base):
+    __tablename__ = "exam_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('scheduled', 'live', 'completed', 'locked')",
+            name="ck_exam_sessions_status",
+        ),
+        Index("ix_exam_sessions_centre_exam", "centre_id", "exam_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    centre_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False
+    )
+    paper_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("papers.id", ondelete="SET NULL"), nullable=True
+    )
+    invigilator_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("invigilators.id", ondelete="SET NULL"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    room_code: Mapped[str] = mapped_column(String(48), nullable=False, default="HALL-A")
+    scheduled_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    scheduled_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=120)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="live")
+    instructions: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="Answer all 90 questions independently. All responses auto-save to PostgreSQL.",
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class ExaminationAssignment(Base):
+    __tablename__ = "examination_assignments"
+    __table_args__ = (
+        UniqueConstraint("session_id", "student_id", name="uq_exam_assign_session_student"),
+        CheckConstraint(
+            "attendance_status IN ('pending', 'present', 'absent', 'flagged')",
+            name="ck_exam_assign_attendance",
+        ),
+        CheckConstraint(
+            "submission_status IN ('not_started', 'in_progress', 'submitted')",
+            name="ck_exam_assign_submission",
+        ),
+        Index("ix_exam_assign_student", "student_id"),
+        Index("ix_exam_assign_centre_session", "centre_id", "session_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    session_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("exam_sessions.id", ondelete="CASCADE"), nullable=False
+    )
+    centre_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False
+    )
+    student_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("students.id", ondelete="CASCADE"), nullable=False
+    )
+    paper_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("papers.id", ondelete="SET NULL"), nullable=True
+    )
+    seat_number: Mapped[str] = mapped_column(String(24), nullable=False, default="S-001")
+    attendance_status: Mapped[str] = mapped_column(String(24), nullable=False, default="present")
+    submission_status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_started")
+    responses_json: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, default=dict)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class Incident(Base):
+    __tablename__ = "incidents"
+    __table_args__ = (
+        CheckConstraint("severity IN ('low', 'medium', 'high', 'critical')", name="ck_incidents_severity"),
+        CheckConstraint("status IN ('open', 'acknowledged', 'resolved')", name="ck_incidents_status"),
+        Index("ix_incidents_centre_created", "centre_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    incident_code: Mapped[str] = mapped_column(String(48), unique=True, nullable=False)
+    centre_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="CASCADE"), nullable=False
+    )
+    session_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("exam_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    student_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("students.id", ondelete="SET NULL"), nullable=True
+    )
+    reported_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    severity: Mapped[str] = mapped_column(String(16), nullable=False, default="medium")
+    category: Mapped[str] = mapped_column(String(48), nullable=False, default="proctor_alert")
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    __table_args__ = (
+        CheckConstraint("outcome IN ('success', 'denied', 'error')", name="ck_audit_logs_outcome"),
+        Index("ix_audit_logs_actor_created", "actor_user_id", "created_at"),
+        Index("ix_audit_logs_centre_created", "centre_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    actor_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_username: Mapped[str] = mapped_column(String(80), nullable=False, default="anonymous")
+    actor_role: Mapped[str] = mapped_column(String(32), nullable=False, default="ANONYMOUS")
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    resource_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    centre_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="SET NULL"), nullable=True
+    )
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False, default="success")
+    ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)

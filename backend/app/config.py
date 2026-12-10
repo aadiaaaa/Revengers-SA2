@@ -17,9 +17,27 @@ DEV_ADMIN_TOKEN_FILENAME = "dev_admin_token.txt"
 
 def _restrict_file_permissions(path: Path) -> None:
     try:
-        os.chmod(path, 0o600)
+        os.chmod(path, 0o700 if path.is_dir() else 0o600)
     except OSError:
         pass
+    if os.name == "nt":
+        try:
+            import getpass
+            import subprocess
+
+            user = os.environ.get("USERNAME") or getpass.getuser()
+            domain = os.environ.get("USERDOMAIN", "")
+            principal = f"{domain}\\{user}" if domain else user
+            perm = "(OI)(CI)F" if path.is_dir() else "F"
+            subprocess.run(
+                ["icacls", str(path), "/inheritance:r", "/grant:r", f"{principal}:{perm}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=5,
+            )
+        except Exception:
+            pass
 
 
 def _resolve_or_generate_dev_secret(
@@ -105,6 +123,7 @@ class Settings(BaseSettings):
         validation_alias="GHOST_PAPER_RELEASE_AUTHORITY_PRIVATE_KEY_PEM",
     )
     trustee_keys_dir: str = str(BACKEND_DIR / ".keys" / "trustees")
+    trustee_secrets_dir: str = str(BACKEND_DIR / "secrets")
     centre_vaults_dir: str = str(BACKEND_DIR / ".centre_vaults")
 
     @property

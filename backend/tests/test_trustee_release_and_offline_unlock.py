@@ -49,22 +49,24 @@ from app.services.trustee_service import (
 
 def _setup_pipeline_through_feature_3(client: TestClient) -> tuple[int, int, int]:
     """Ensure 3,000 questions, 500 papers (400 online / 100 offline), 500 encrypted packages, and Merkle registry exist."""
+    hdrs = {"X-Admin-Token": settings.resolve_admin_api_token()}
     regs = client.get("/api/registry").json()
     if regs:
         reg = regs[0]
         return reg["exam_id"], reg["job_id"], reg["id"]
 
-    jobs = client.get("/api/factory/jobs").json()
+    jobs = client.get("/api/factory/jobs", headers=hdrs).json()
     completed = [j for j in jobs if j["status"] == "completed" and j["generated_papers"] == 500]
     if completed:
         exam_id = completed[0]["exam_id"]
         job_id = completed[0]["id"]
     else:
-        client.post("/api/factory/seed-benchmark?reset=true")
-        exams = client.get("/api/exams").json()
+        client.post("/api/factory/seed-benchmark?reset=true", headers=hdrs)
+        exams = client.get("/api/exams", headers=hdrs).json()
         exam_id = exams[0]["id"]
         gen = client.post(
             "/api/factory/generate",
+            headers=hdrs,
             json={"exam_id": exam_id, "seed": 202601, "paper_count": 500, "run_async": False},
         )
         assert gen.status_code == 201, gen.text
@@ -72,13 +74,14 @@ def _setup_pipeline_through_feature_3(client: TestClient) -> tuple[int, int, int
 
     bulk_enc = client.post(
         "/api/crypto/packages/generate-bulk",
+        headers=hdrs,
         json={"job_id": job_id, "force_new_version": False},
     )
     assert bulk_enc.status_code == 200, bulk_enc.text
 
     reg_resp = client.post(
         "/api/registry",
-        headers={"X-Admin-Token": settings.resolve_admin_api_token()},
+        headers=hdrs,
         json={"exam_id": exam_id, "job_id": job_id, "initiated_by": "test-custodian"},
     )
     assert reg_resp.status_code == 201, reg_resp.text
@@ -138,13 +141,18 @@ def test_trustee_quorum_validation_and_rejection_rules(client: TestClient) -> No
     exam_id, _, reg_id = _setup_pipeline_through_feature_3(client)
     headers = {"X-Admin-Token": settings.resolve_admin_api_token()}
 
-    # Bootstrap 5 trustees
+    # Bootstrap 5 trustees and verify persistence via GET /api/release/trustees
     tr_resp = client.post("/api/release/trustees/bootstrap", headers=headers)
     assert tr_resp.status_code == 200
     trustees = tr_resp.json()
     assert len(trustees) == 5
+    listed_trustees = client.get("/api/release/trustees")
+    assert listed_trustees.status_code == 200
+    assert len(listed_trustees.json()) == 5
+    assert len({t["key_id"] for t in listed_trustees.json()}) == 5
+    assert len({t["public_key_pem"] for t in listed_trustees.json()}) == 5
 
-    # Create a release request
+    # Create a release request (0/3 quorum) and verify /api/release/events returns 200 (never 500)
     req_resp = client.post(
         "/api/release/requests",
         headers=headers,
@@ -152,11 +160,19 @@ def test_trustee_quorum_validation_and_rejection_rules(client: TestClient) -> No
     )
     assert req_resp.status_code == 201, req_resp.text
     req = req_resp.json()
+    assert req["approval_count"] == 0
+    assert req["quorum_required"] == 3
 
-    # 2 approvals CANNOT authorize release
-    for tr in trustees[:2]:
+    ev_resp = client.get("/api/release/events?limit=25")
+    assert ev_resp.status_code == 200, ev_resp.text
+    assert any(e["event_type"] == "release_request_created" for e in ev_resp.json())
+
+    # 1/3 and 2/3 approvals increment quorum cleanly but CANNOT authorize release
+    for expected_cnt, tr in enumerate(trustees[:2], start=1):
         s_resp = client.post(f"/api/release/requests/{req['id']}/trustee-sign/{tr['id']}", headers=headers)
         assert s_resp.status_code == 201
+        cur = next(r for r in client.get("/api/release/requests").json() if r["id"] == req["id"])
+        assert cur["approval_count"] == expected_cnt
 
     auth_fail = client.post(f"/api/release/requests/{req['id']}/authorize", headers=headers)
     assert auth_fail.status_code == 422
@@ -228,9 +244,11 @@ def test_trustee_quorum_validation_and_rejection_rules(client: TestClient) -> No
         == 422
     )
 
-    # 3rd valid active trustee (TR-03) reaches 3-of-5 quorum and authorizes release!
+    # 3rd valid active trustee (TR-03) reaches 3/3 quorum and authorizes release!
     ok3 = client.post(f"/api/release/requests/{req['id']}/trustee-sign/{tr3['id']}", headers=headers)
     assert ok3.status_code == 201
+    cur3 = next(r for r in client.get("/api/release/requests").json() if r["id"] == req["id"])
+    assert cur3["approval_count"] == 3
 
     # Replayed approval nonce rejected (409)
     replay_appr = client.post(
@@ -488,3 +506,38 @@ def test_500_centres_offline_prestage_unlock_replay_and_tamper_protection(client
         json={"token_b64": on_tok_2["token_b64"]},
     )
     assert revoked_unlock.status_code == 422
+
+    # --- I. Registry-scoped centre release ledger filtering (400 online / 100 offline / 500 unique even if extra centres exist) ---
+    with session_factory() as db:
+        for idx in range(501, 511):
+            db.add(
+                Centre(
+                    code=f"CTR-{idx:03d}",
+                    name=f"Unassigned Standby Centre #{idx}",
+                    city="Reserve",
+                    region="North",
+                    capacity=200,
+                    connectivity_mode="online",
+                    is_active=True,
+                )
+            )
+        db.commit()
+
+    scoped_all = client.get(f"/api/release/centres?registry_id={reg_id}&page_size=500").json()
+    assert scoped_all["summary"]["total_centres"] == 500
+    assert scoped_all["summary"]["online_centres"] == 400
+    assert scoped_all["summary"]["offline_centres"] == 100
+    assert scoped_all["total"] == 500
+    assert len({row["centre_id"] for row in scoped_all["items"]}) == 500
+
+    scoped_off = client.get(
+        f"/api/release/centres?registry_id={reg_id}&connectivity_mode=offline&page_size=500"
+    ).json()
+    assert scoped_off["total"] == 100
+    assert all(row["connectivity_mode"] == "offline" for row in scoped_off["items"])
+
+    scoped_on = client.get(
+        f"/api/release/centres?registry_id={reg_id}&connectivity_mode=online&page_size=500"
+    ).json()
+    assert scoped_on["total"] == 400
+    assert all(row["connectivity_mode"] == "online" for row in scoped_on["items"])

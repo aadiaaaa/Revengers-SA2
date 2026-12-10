@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.auth import require_admin_custodian
 from app.database import get_db
 from app.models import Centre, Exam, GenerationJob, Paper, PaperQuestion, Question, Setter, Topic
 from app.schemas import (
@@ -18,7 +19,11 @@ from app.schemas import (
     PaperSummaryOut,
 )
 
-router = APIRouter(prefix="/api/papers", tags=["papers"])
+router = APIRouter(
+    prefix="/api/papers",
+    tags=["papers"],
+    dependencies=[Depends(require_admin_custodian)],
+)
 
 
 def _resolve_target_job_id(db: Session, exam_id: int | None, job_id: int | None) -> int | None:

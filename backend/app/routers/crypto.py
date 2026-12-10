@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.auth import require_admin_custodian
 from app.database import get_db
 from app.models import Centre, EncryptedPackage, Exam, GenerationJob, PackageAuditLog, Paper
 from app.schemas import (
@@ -34,7 +35,11 @@ from app.services.package_builder import (
 )
 from app.services.package_storage import PackageStorageError, get_package_storage
 
-router = APIRouter(prefix="/api/crypto", tags=["cryptography"])
+router = APIRouter(
+    prefix="/api/crypto",
+    tags=["cryptography"],
+    dependencies=[Depends(require_admin_custodian)],
+)
 
 
 def _resolve_job_and_exam(

@@ -8,10 +8,40 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from app.auth import trustee_boundary_middleware
 from app.config import BACKEND_DIR, settings
-from app.database import check_postgres_health, get_engine, init_engine, resolve_database_url, shutdown_embedded_postgres
-from app.routers import centres, crypto, dashboard, exams, factory, papers, questions, registry, release, setters, topics
+from app.database import (
+    get_database_health,
+    get_engine,
+    get_session_factory,
+    init_engine,
+    resolve_database_url,
+    set_db_lifecycle_state,
+    shutdown_embedded_postgres,
+)
+from app.routers import (
+    admin_users,
+    auth_router,
+    centre_portal,
+    centres,
+    crypto,
+    dashboard,
+    exams,
+    factory,
+    invigilator_portal,
+    papers,
+    questions,
+    registry,
+    release,
+    setter_portal,
+    setters,
+    student_portal,
+    topics,
+    trustee,
+)
+from app.services.rbac_service import ensure_roles_and_permissions, seed_dev_rbac_accounts
 
 logger = logging.getLogger(__name__)
 
@@ -33,13 +63,25 @@ async def lifespan(_app: FastAPI):
             "Development security secrets ready under %s (secrets are never logged).",
             settings.signing_keys_dir,
         )
-    db_url = resolve_database_url()
-    init_engine(db_url)
-    run_alembic_migrations(db_url)
-    logger.info("Connected to PostgreSQL and ensured schema at head.")
+    set_db_lifecycle_state("starting", "Connecting to PostgreSQL and applying migrations...")
+    try:
+        db_url = resolve_database_url()
+        init_engine(db_url)
+        run_alembic_migrations(db_url)
+        with get_session_factory()() as db:
+            ensure_roles_and_permissions(db)
+            if not settings.is_production:
+                seed_dev_rbac_accounts(db)
+        set_db_lifecycle_state("online")
+        logger.info("Connected to PostgreSQL and ensured schema at head.")
+    except Exception as exc:
+        set_db_lifecycle_state("error", str(exc))
+        logger.exception("PostgreSQL startup failed: %s", exc)
+        raise
     try:
         yield
     finally:
+        set_db_lifecycle_state("offline", "Backend shutting down.")
         try:
             get_engine().dispose()
         except Exception:
@@ -54,6 +96,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.middleware("http")(trustee_boundary_middleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -73,13 +116,18 @@ app.include_router(papers.router)
 app.include_router(crypto.router)
 app.include_router(registry.router)
 app.include_router(release.router)
+app.include_router(auth_router.router)
+app.include_router(admin_users.router)
+app.include_router(setter_portal.router)
+app.include_router(centre_portal.router)
+app.include_router(invigilator_portal.router)
+app.include_router(student_portal.router)
+app.include_router(trustee.router)
 
 
 @app.get("/api/health")
-def health_check() -> dict[str, str]:
-    pg_version = check_postgres_health()
-    return {
-        "status": "ok",
-        "database": "postgresql",
-        "postgres_version": pg_version.split(",")[0],
-    }
+def health_check():
+    health = get_database_health()
+    if health["db_state"] in ("starting", "offline", "error"):
+        return JSONResponse(status_code=503, content=health)
+    return health

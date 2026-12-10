@@ -5,12 +5,17 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import require_admin_custodian
 from app.database import get_db
 from app.models import Exam
 from app.schemas import BankValidationReport, ExamCreate, ExamOut, ExamUpdate
 from app.services.validation import validate_question_bank
 
-router = APIRouter(prefix="/api/exams", tags=["exams"])
+router = APIRouter(
+    prefix="/api/exams",
+    tags=["exams"],
+    dependencies=[Depends(require_admin_custodian)],
+)
 
 
 @router.get("", response_model=list[ExamOut])

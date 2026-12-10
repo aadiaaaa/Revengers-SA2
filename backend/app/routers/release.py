@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import (
     AssignmentRegistry,
+    AssignmentRegistryLeaf,
     Centre,
     CentreKeyEnvelope,
     CentreReleaseEvent,
@@ -125,7 +126,9 @@ def _to_request_out(db: Session, req: ReleaseRequest) -> ReleaseRequestOut:
         release_scope=req.release_scope,
         target_centre_id=req.target_centre_id,
         quorum_required=req.quorum_required,
-        approval_count=sum(1 for a in appr_outs if a.signature_verified),
+        approval_count=sum(
+            1 for a, t in apprs if a.signature_verified and t.status == "active"
+        ),
         window_start=req.window_start,
         window_end=req.window_end,
         expires_at=req.expires_at,
@@ -204,6 +207,8 @@ def create_release_request_endpoint(
             expires_at=now + timedelta(minutes=payload.window_minutes),
             initiated_by=payload.initiated_by,
         )
+    except ReleaseConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ReleaseAuthorizationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _to_request_out(db, req)
@@ -393,7 +398,7 @@ def get_centre_release_dashboard(
     connectivity_mode: str | None = Query(default=None),
     search: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=25, ge=1, le=200),
+    page_size: int = Query(default=25, ge=1, le=1000),
     db: Session = Depends(get_db),
 ) -> CentreReleaseDashboardResponse:
     target_req = (
@@ -411,7 +416,25 @@ def get_centre_release_dashboard(
         )
         target_reg_id = reg.id if reg else None
 
-    all_centres = list(db.scalars(select(Centre).where(Centre.is_active.is_(True)).order_by(Centre.code.asc())).all())
+    if target_reg_id is not None:
+        all_centres = list(
+            db.scalars(
+                select(Centre)
+                .join(AssignmentRegistryLeaf, AssignmentRegistryLeaf.centre_id == Centre.id)
+                .where(
+                    AssignmentRegistryLeaf.registry_id == target_reg_id,
+                    Centre.is_active.is_(True),
+                )
+                .distinct()
+                .order_by(Centre.code.asc())
+            ).all()
+        )
+    else:
+        all_centres = list(
+            db.scalars(
+                select(Centre).where(Centre.is_active.is_(True)).order_by(Centre.code.asc())
+            ).all()
+        )
 
     envelope_centres: set[int] = set()
     if target_reg_id is not None:

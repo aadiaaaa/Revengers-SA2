@@ -15,12 +15,15 @@ def test_health_postgres(client: TestClient) -> None:
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ok"
+    assert data["db_state"] == "online"
+    assert data["migrations_current"] is True
+    assert data["alembic_revision"] == data["alembic_head"]
     assert data["database"] == "postgresql"
     assert "PostgreSQL" in data["postgres_version"]
 
 
-def test_seed_benchmark_dataset(client: TestClient) -> None:
-    resp = client.post("/api/factory/seed-benchmark?reset=true")
+def test_seed_benchmark_dataset(admin_client) -> None:
+    resp = admin_client.post("/api/factory/seed-benchmark?reset=true")
     assert resp.status_code == 200
     data = resp.json()
     assert data["seeded"] is True
@@ -30,7 +33,7 @@ def test_seed_benchmark_dataset(client: TestClient) -> None:
     assert data["centres"] == 500
 
     # Verify DB totals via dashboard overview
-    ov = client.get("/api/dashboard/overview")
+    ov = admin_client.get("/api/dashboard/overview")
     assert ov.status_code == 200
     ov_data = ov.json()
     assert ov_data["bank_totals"]["total_questions"] == 3000
@@ -40,18 +43,18 @@ def test_seed_benchmark_dataset(client: TestClient) -> None:
     assert ov_data["validation_snapshot"]["is_valid"] is True
 
 
-def test_generate_500_papers_and_verify_all_constraints(client: TestClient) -> None:
-    exams = client.get("/api/exams").json()
+def test_generate_500_papers_and_verify_all_constraints(admin_client) -> None:
+    exams = admin_client.get("/api/exams").json()
     assert len(exams) >= 1
     exam = exams[0]
 
     # Pre-flight validation
-    val_resp = client.get(f"/api/exams/{exam['id']}/validate")
+    val_resp = admin_client.get(f"/api/exams/{exam['id']}/validate")
     assert val_resp.status_code == 200
     assert val_resp.json()["is_valid"] is True
 
     # Generate 500 papers synchronously
-    gen_resp = client.post(
+    gen_resp = admin_client.post(
         "/api/factory/generate",
         json={"exam_id": exam["id"], "seed": 202601, "paper_count": 500, "run_async": False},
     )
@@ -155,8 +158,8 @@ def test_generate_500_papers_and_verify_all_constraints(client: TestClient) -> N
             assert d_counts["hard"] == exam["target_hard"]
 
 
-def test_paper_explorer_and_detail_endpoints(client: TestClient) -> None:
-    list_resp = client.get("/api/papers?page=1&page_size=10&search=CTR-001")
+def test_paper_explorer_and_detail_endpoints(admin_client) -> None:
+    list_resp = admin_client.get("/api/papers?page=1&page_size=10&search=CTR-001")
     assert list_resp.status_code == 200
     items = list_resp.json()["items"]
     assert len(items) >= 1
@@ -164,7 +167,7 @@ def test_paper_explorer_and_detail_endpoints(client: TestClient) -> None:
     assert first["centre_code"] == "CTR-001"
     assert first["total_questions"] == 90
 
-    detail_resp = client.get(f"/api/papers/{first['id']}")
+    detail_resp = admin_client.get(f"/api/papers/{first['id']}")
     assert detail_resp.status_code == 200
     detail = detail_resp.json()
     assert len(detail["questions"]) == 90
@@ -174,14 +177,14 @@ def test_paper_explorer_and_detail_endpoints(client: TestClient) -> None:
     assert len(detail["nearest_neighbors"]) > 0
 
 
-def test_question_crud_and_csv_import(client: TestClient) -> None:
-    topics = client.get("/api/topics").json()
-    setters = client.get("/api/setters").json()
+def test_question_crud_and_csv_import(admin_client) -> None:
+    topics = admin_client.get("/api/topics").json()
+    setters = admin_client.get("/api/setters").json()
     t = topics[0]
     s = setters[0]
 
     # Create single question
-    create_resp = client.post(
+    create_resp = admin_client.post(
         "/api/questions",
         json={
             "code": "Q-CUSTOM-9001",
@@ -208,7 +211,7 @@ def test_question_crud_and_csv_import(client: TestClient) -> None:
         f"Q-CSV-9002,{t['code']},{s['code']},CSV imported question testing deterministic hash dedup.,A1,B1,C1,D1,B,easy,1,active\n"
         f"Q-CSV-DUP,{t['code']},{s['code']},Custom verification question evaluating graph reachability invariant.,A1,B1,C1,D1,A,medium,1,active\n"
     )
-    imp_resp = client.post(
+    imp_resp = admin_client.post(
         "/api/questions/import",
         files={"file": ("batch.csv", io.BytesIO(csv_body.encode("utf-8")), "text/csv")},
     )
@@ -219,9 +222,9 @@ def test_question_crud_and_csv_import(client: TestClient) -> None:
     assert imp_data["errors"] == []
 
 
-def test_generation_failure_handling_on_impossible_constraints(client: TestClient) -> None:
+def test_generation_failure_handling_on_impossible_constraints(admin_client) -> None:
     # Create an exam requiring more centres than exist (600 > 500) -> must fail cleanly & persist failed job
-    bad_exam_resp = client.post(
+    bad_exam_resp = admin_client.post(
         "/api/exams",
         json={
             "code": "EXAM-FAIL-TEST",
@@ -241,20 +244,20 @@ def test_generation_failure_handling_on_impossible_constraints(client: TestClien
     assert bad_exam_resp.status_code == 201
     bad_exam = bad_exam_resp.json()
 
-    val_resp = client.get(f"/api/exams/{bad_exam['id']}/validate")
+    val_resp = admin_client.get(f"/api/exams/{bad_exam['id']}/validate")
     assert val_resp.status_code == 200
     val_data = val_resp.json()
     assert val_data["is_valid"] is False
     assert any(issue["code"] == "INSUFFICIENT_CENTRES" for issue in val_data["issues"])
 
-    gen_resp = client.post(
+    gen_resp = admin_client.post(
         "/api/factory/generate",
         json={"exam_id": bad_exam["id"], "seed": 99, "paper_count": 600, "run_async": False},
     )
     assert gen_resp.status_code == 422
 
     # Verify failed job persisted with 0 papers created for that exam
-    jobs = client.get(f"/api/factory/jobs?exam_id={bad_exam['id']}").json()
+    jobs = admin_client.get(f"/api/factory/jobs?exam_id={bad_exam['id']}").json()
     assert len(jobs) == 1
     assert jobs[0]["status"] == "failed"
     assert jobs[0]["generated_papers"] == 0
@@ -266,8 +269,8 @@ def test_generation_failure_handling_on_impossible_constraints(client: TestClien
         assert p_count == 0
 
 
-def test_setter_cap_infeasibility_failure_handling(client: TestClient) -> None:
-    bad_setter_exam_resp = client.post(
+def test_setter_cap_infeasibility_failure_handling(admin_client) -> None:
+    bad_setter_exam_resp = admin_client.post(
         "/api/exams",
         json={
             "code": "EXAM-SETTER-CAP-FAIL",
@@ -287,17 +290,17 @@ def test_setter_cap_infeasibility_failure_handling(client: TestClient) -> None:
     assert bad_setter_exam_resp.status_code == 201
     bad_exam = bad_setter_exam_resp.json()
 
-    val_resp = client.get(f"/api/exams/{bad_exam['id']}/validate")
+    val_resp = admin_client.get(f"/api/exams/{bad_exam['id']}/validate")
     assert val_resp.status_code == 200
     assert val_resp.json()["is_valid"] is False
     assert any(i["code"] == "INSUFFICIENT_SETTER_CAPACITY" for i in val_resp.json()["issues"])
 
-    gen_resp = client.post(
+    gen_resp = admin_client.post(
         "/api/factory/generate",
         json={"exam_id": bad_exam["id"], "seed": 77, "paper_count": 10, "run_async": False},
     )
     assert gen_resp.status_code == 422
-    jobs = client.get(f"/api/factory/jobs?exam_id={bad_exam['id']}").json()
+    jobs = admin_client.get(f"/api/factory/jobs?exam_id={bad_exam['id']}").json()
     assert len(jobs) == 1
     assert jobs[0]["status"] == "failed"
     assert jobs[0]["generated_papers"] == 0

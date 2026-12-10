@@ -1,0 +1,281 @@
+from __future__ import annotations
+
+import secrets
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.auth import AuthContext, require_invigilator_ctx
+from app.database import get_db
+from app.models import (
+    AuditLog,
+    Centre,
+    ExaminationAssignment,
+    ExamSession,
+    Incident,
+    Student,
+)
+from app.services.rbac_service import record_audit_log
+
+router = APIRouter(prefix="/api/invigilator", tags=["invigilator-portal"])
+
+
+class AttendanceUpdateIn(BaseModel):
+    attendance_status: Literal["pending", "present", "absent", "flagged"]
+
+
+class CreateIncidentIn(BaseModel):
+    session_id: int | None = None
+    student_id: int | None = None
+    severity: Literal["low", "medium", "high", "critical"] = "medium"
+    category: str = Field(default="malpractice_suspicion", max_length=48)
+    title: str = Field(min_length=4, max_length=160)
+    description: str = Field(min_length=8, max_length=2000)
+
+
+@router.get("/overview")
+def invigilator_overview(
+    ctx: AuthContext = Depends(require_invigilator_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    assert ctx.invigilator is not None
+    centre = db.get(Centre, ctx.invigilator.centre_id)
+    assert centre is not None
+
+    sessions = list(
+        db.scalars(
+            select(ExamSession)
+            .where(ExamSession.centre_id == centre.id)
+            .order_by(ExamSession.id.desc())
+        ).all()
+    )
+    assigns = list(
+        db.scalars(
+            select(ExaminationAssignment).where(ExaminationAssignment.centre_id == centre.id)
+        ).all()
+    )
+    incidents = list(
+        db.scalars(
+            select(Incident)
+            .where(Incident.centre_id == centre.id)
+            .order_by(Incident.id.desc())
+            .limit(10)
+        ).all()
+    )
+    return {
+        "invigilator": {
+            "id": ctx.invigilator.id,
+            "code": ctx.invigilator.code,
+            "full_name": ctx.invigilator.full_name,
+            "assigned_room": ctx.invigilator.assigned_room,
+            "centre_code": centre.code,
+            "centre_name": centre.name,
+        },
+        "metrics": {
+            "sessions": len(sessions),
+            "candidates": len(assigns),
+            "present": sum(1 for a in assigns if a.attendance_status == "present"),
+            "submitted": sum(1 for a in assigns if a.submission_status == "submitted"),
+            "flagged": sum(1 for a in assigns if a.attendance_status == "flagged"),
+            "open_incidents": sum(1 for i in incidents if i.status != "resolved"),
+        },
+        "notifications": [
+            {
+                "id": "room-scope",
+                "title": f"Proctoring Scope: {centre.code} / {ctx.invigilator.assigned_room}",
+                "detail": "Answer keys and question bank administration are strictly blocked for invigilator roles.",
+            }
+        ],
+        "recent_incidents": [
+            {
+                "id": i.id,
+                "incident_code": i.incident_code,
+                "severity": i.severity,
+                "title": i.title,
+                "status": i.status,
+                "created_at": i.created_at.isoformat(),
+            }
+            for i in incidents
+        ],
+    }
+
+
+@router.get("/sessions")
+def list_assigned_sessions(
+    ctx: AuthContext = Depends(require_invigilator_ctx),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    assert ctx.invigilator is not None
+    rows = list(
+        db.scalars(
+            select(ExamSession)
+            .where(ExamSession.centre_id == ctx.invigilator.centre_id)
+            .order_by(ExamSession.id.desc())
+        ).all()
+    )
+    return [
+        {
+            "id": s.id,
+            "session_code": s.session_code,
+            "title": s.title,
+            "room_code": s.room_code,
+            "status": s.status,
+            "duration_minutes": s.duration_minutes,
+            "scheduled_start": s.scheduled_start.isoformat(),
+            "scheduled_end": s.scheduled_end.isoformat(),
+        }
+        for s in rows
+    ]
+
+
+@router.get("/students")
+def list_room_candidates(
+    session_id: int | None = Query(default=None),
+    ctx: AuthContext = Depends(require_invigilator_ctx),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    assert ctx.invigilator is not None
+    if session_id is not None:
+        sess = db.get(ExamSession, session_id)
+        if sess is None or sess.centre_id != ctx.invigilator.centre_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot view candidates from another centre.",
+            )
+
+    stmt = (
+        select(ExaminationAssignment, Student, ExamSession)
+        .join(Student, ExaminationAssignment.student_id == Student.id)
+        .join(ExamSession, ExaminationAssignment.session_id == ExamSession.id)
+        .where(ExaminationAssignment.centre_id == ctx.invigilator.centre_id)
+    )
+    if session_id is not None:
+        stmt = stmt.where(ExaminationAssignment.session_id == session_id)
+
+    rows = db.execute(stmt.order_by(ExaminationAssignment.seat_number.asc())).all()
+    return [
+        {
+            "assignment_id": a.id,
+            "session_id": s.id,
+            "session_code": s.session_code,
+            "student_id": st.id,
+            "candidate_code": st.candidate_code,
+            "roll_number": st.roll_number,
+            "full_name": st.full_name,
+            "seat_number": a.seat_number,
+            "attendance_status": a.attendance_status,
+            "submission_status": a.submission_status,
+            "answered_count": len(a.responses_json or {}),
+        }
+        for a, st, s in rows
+    ]
+
+
+@router.patch("/assignments/{assignment_id}/attendance")
+def update_candidate_attendance(
+    assignment_id: int,
+    payload: AttendanceUpdateIn,
+    ctx: AuthContext = Depends(require_invigilator_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    assert ctx.invigilator is not None
+    assign = db.get(ExaminationAssignment, assignment_id)
+    if assign is None:
+        raise HTTPException(status_code=404, detail="Assignment not found.")
+    if assign.centre_id != ctx.invigilator.centre_id:
+        raise HTTPException(status_code=403, detail="Cannot alter attendance outside your centre.")
+    assign.attendance_status = payload.attendance_status
+    record_audit_log(
+        db,
+        action="invigilator_attendance_updated",
+        resource_type="examination_assignment",
+        resource_id=assign.id,
+        actor_user=ctx.user,
+        centre_id=ctx.invigilator.centre_id,
+        outcome="success",
+        details={"attendance_status": payload.attendance_status},
+    )
+    db.commit()
+    return {"assignment_id": assign.id, "attendance_status": assign.attendance_status}
+
+
+@router.get("/incidents")
+def list_room_incidents(
+    ctx: AuthContext = Depends(require_invigilator_ctx),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    assert ctx.invigilator is not None
+    rows = list(
+        db.scalars(
+            select(Incident)
+            .where(Incident.centre_id == ctx.invigilator.centre_id)
+            .order_by(Incident.id.desc())
+        ).all()
+    )
+    return [
+        {
+            "id": i.id,
+            "incident_code": i.incident_code,
+            "severity": i.severity,
+            "category": i.category,
+            "title": i.title,
+            "description": i.description,
+            "status": i.status,
+            "created_at": i.created_at.isoformat(),
+        }
+        for i in rows
+    ]
+
+
+@router.post("/incidents", status_code=status.HTTP_201_CREATED)
+def report_room_incident(
+    payload: CreateIncidentIn,
+    ctx: AuthContext = Depends(require_invigilator_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    assert ctx.invigilator is not None
+    if payload.session_id is not None:
+        sess = db.get(ExamSession, payload.session_id)
+        if sess is None or sess.centre_id != ctx.invigilator.centre_id:
+            raise HTTPException(status_code=403, detail="Session belongs to another centre.")
+    if payload.student_id is not None:
+        st = db.get(Student, payload.student_id)
+        if st is None or st.centre_id != ctx.invigilator.centre_id:
+            raise HTTPException(status_code=403, detail="Candidate belongs to another centre.")
+
+    inc = Incident(
+        incident_code=f"INC-{secrets.token_hex(3).upper()}",
+        centre_id=ctx.invigilator.centre_id,
+        session_id=payload.session_id,
+        student_id=payload.student_id,
+        reported_by_user_id=ctx.user.id if ctx.user else None,
+        severity=payload.severity,
+        category=payload.category.strip(),
+        title=payload.title.strip(),
+        description=payload.description.strip(),
+        status="open",
+    )
+    db.add(inc)
+    db.flush()
+    record_audit_log(
+        db,
+        action="invigilator_incident_reported",
+        resource_type="incident",
+        resource_id=inc.id,
+        actor_user=ctx.user,
+        centre_id=ctx.invigilator.centre_id,
+        outcome="success",
+        details={"severity": inc.severity, "incident_code": inc.incident_code},
+    )
+    db.commit()
+    return {
+        "id": inc.id,
+        "incident_code": inc.incident_code,
+        "severity": inc.severity,
+        "title": inc.title,
+        "status": inc.status,
+        "created_at": inc.created_at.isoformat(),
+    }

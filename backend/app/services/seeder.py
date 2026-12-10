@@ -256,36 +256,57 @@ def seed_benchmark_dataset(db: Session, reset: bool = False) -> dict[str, Any]:
         db.execute(delete(Centre))
         db.flush()
 
-    # 1. Insert 10 Topics
-    topic_rows = [
-        {
-            "code": code,
-            "name": name,
-            "description": desc,
-            "display_order": idx + 1,
-            "is_active": True,
-        }
-        for idx, (code, name, desc) in enumerate(TOPICS_CATALOG)
-    ]
-    topic_ids = list(db.scalars(insert(Topic).returning(Topic.id), topic_rows).all())
+    # 1. Insert 10 Topics (skip if any pre-exist)
+    existing_topics = {
+        t.code: t.id for t in db.scalars(select(Topic)).all()
+    }
+    topic_rows = []
+    ordered_topic_codes: list[str] = []
+    for idx, (code, name, desc) in enumerate(TOPICS_CATALOG):
+        ordered_topic_codes.append(code)
+        if code not in existing_topics:
+            topic_rows.append(
+                {
+                    "code": code,
+                    "name": name,
+                    "description": desc,
+                    "display_order": idx + 1,
+                    "is_active": True,
+                }
+            )
+    if topic_rows:
+        inserted_t = db.execute(insert(Topic).returning(Topic.code, Topic.id), topic_rows).all()
+        for tc, tid in inserted_t:
+            existing_topics[tc] = tid
+    topic_ids = [existing_topics[tc] for tc in ordered_topic_codes]
 
-    # 2. Insert 40 Setters
+    # 2. Insert 40 Setters (reuse SET-001..SET-040 if pre-seeded by dev RBAC bootstrap)
+    existing_setters = {
+        s.code: s.id for s in db.scalars(select(Setter)).all()
+    }
     setter_rows = []
+    ordered_setter_codes: list[str] = []
     for s_idx in range(40):
         fn = FIRST_NAMES[s_idx % len(FIRST_NAMES)]
         ln = LAST_NAMES[(s_idx // 2 + s_idx) % len(LAST_NAMES)]
         code = f"SET-{s_idx + 1:03d}"
-        setter_rows.append(
-            {
-                "code": code,
-                "name": f"Dr. {fn} {ln}",
-                "email": f"setter.{s_idx + 1:03d}@ghostpaper.exam",
-                "department": DEPARTMENTS[s_idx % len(DEPARTMENTS)],
-                "primary_topic_id": topic_ids[s_idx % len(topic_ids)],
-                "is_active": True,
-            }
-        )
-    setter_ids = list(db.scalars(insert(Setter).returning(Setter.id), setter_rows).all())
+        ordered_setter_codes.append(code)
+        if code not in existing_setters:
+            setter_rows.append(
+                {
+                    "code": code,
+                    "name": f"Dr. {fn} {ln}",
+                    "email": f"setter.{s_idx + 1:03d}@ghostpaper.exam",
+                    "department": DEPARTMENTS[s_idx % len(DEPARTMENTS)],
+                    "primary_topic_id": topic_ids[s_idx % len(topic_ids)],
+                    "is_active": True,
+                }
+            )
+    if setter_rows:
+        inserted_s = db.execute(insert(Setter).returning(Setter.code, Setter.id), setter_rows).all()
+        for sc, sid in inserted_s:
+            existing_setters[sc] = sid
+    setter_ids = [existing_setters[sc] for sc in ordered_setter_codes]
 
     # 3. Insert 3,000 Questions (75 per setter, 300 per topic, 90 easy / 150 medium / 60 hard per topic)
     topic_slot_counters = [0] * 10
@@ -340,15 +361,19 @@ def seed_benchmark_dataset(db: Session, reset: bool = False) -> dict[str, Any]:
 
     db.execute(insert(Question), question_rows)
 
-    # 4. Insert 500 Examination Centres (400 online + 100 offline)
+    # 4. Insert 500 Examination Centres (400 online + 100 offline; reuse pre-seeded codes)
+    existing_centre_codes = set(db.scalars(select(Centre.code)).all())
     centre_rows = []
     for c_idx in range(500):
+        c_code = f"CTR-{c_idx + 1:03d}"
+        if c_code in existing_centre_codes:
+            continue
         city, region = CITIES_REGIONS[c_idx % len(CITIES_REGIONS)]
         batch_num = (c_idx // len(CITIES_REGIONS)) + 1
         connectivity = "offline" if c_idx >= 400 else "online"
         centre_rows.append(
             {
-                "code": f"CTR-{c_idx + 1:03d}",
+                "code": c_code,
                 "name": f"{city} Secure Examination Centre #{batch_num:02d}",
                 "city": city,
                 "region": region,
@@ -357,37 +382,40 @@ def seed_benchmark_dataset(db: Session, reset: bool = False) -> dict[str, Any]:
                 "is_active": True,
             }
         )
-    db.execute(insert(Centre), centre_rows)
+    if centre_rows:
+        db.execute(insert(Centre), centre_rows)
 
     # 5. Insert Default Examination Blueprint
-    exam = Exam(
-        code="GP-2026-MAIN",
-        title="National Secure Examination Cycle 2026",
-        description=(
-            "Standardized 90-mark multi-centre examination: 9 questions across each of 10 topics, "
-            "capped at 6 questions per setter, 1 mark per question, balanced difficulty (27E / 45M / 18H), "
-            "deployed across 500 examination centres."
-        ),
-        total_questions=90,
-        questions_per_topic=9,
-        max_per_setter=6,
-        marks_per_question=1,
-        total_marks=90,
-        target_centres=500,
-        target_easy=27,
-        target_medium=45,
-        target_hard=18,
-        difficulty_tolerance=0,
-        status="configured",
-    )
-    db.add(exam)
+    exam = db.scalar(select(Exam).where(Exam.code == "GP-2026-MAIN"))
+    if exam is None:
+        exam = Exam(
+            code="GP-2026-MAIN",
+            title="National Secure Examination Cycle 2026",
+            description=(
+                "Standardized 90-mark multi-centre examination: 9 questions across each of 10 topics, "
+                "capped at 6 questions per setter, 1 mark per question, balanced difficulty (27E / 45M / 18H), "
+                "deployed across 500 examination centres."
+            ),
+            total_questions=90,
+            questions_per_topic=9,
+            max_per_setter=6,
+            marks_per_question=1,
+            total_marks=90,
+            target_centres=500,
+            target_easy=27,
+            target_medium=45,
+            target_hard=18,
+            difficulty_tolerance=0,
+            status="configured",
+        )
+        db.add(exam)
     db.commit()
 
     return {
         "seeded": True,
-        "topics": len(topic_rows),
-        "setters": len(setter_rows),
+        "topics": len(ordered_topic_codes),
+        "setters": len(ordered_setter_codes),
         "questions": len(question_rows),
-        "centres": len(centre_rows),
+        "centres": 500,
         "exam_code": exam.code,
     }

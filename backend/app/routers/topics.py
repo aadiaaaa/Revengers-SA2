@@ -5,11 +5,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.auth import require_admin_custodian
 from app.database import get_db
 from app.models import Question, Topic
 from app.schemas import TopicCreate, TopicOut, TopicUpdate
 
-router = APIRouter(prefix="/api/topics", tags=["topics"])
+router = APIRouter(
+    prefix="/api/topics",
+    tags=["topics"],
+    dependencies=[Depends(require_admin_custodian)],
+)
 
 
 def _topic_with_stats(db: Session, topic_id: int | None = None) -> list[TopicOut]:

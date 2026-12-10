@@ -810,6 +810,8 @@ class CentreUnlockReceiptOut(BaseModel):
 
 
 class ReleaseEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     exam_id: int | None = None
     centre_id: int | None = None
@@ -820,6 +822,211 @@ class ReleaseEventOut(BaseModel):
     outcome: str
     details: dict[str, Any]
     created_at: datetime
+
+
+# --- Dedicated EXAM_TRUSTEE Portal Schemas ---
+class TrusteeRejectionOut(BaseModel):
+    id: int
+    release_request_id: int
+    trustee_id: int
+    trustee_code: str
+    trustee_name: str
+    trustee_role: str
+    key_id: str
+    rejection_nonce: str
+    payload_hash: str
+    signature_verified: bool
+    reason: str
+    rejected_at: datetime
+
+
+class AssignedExamSummaryOut(BaseModel):
+    id: int
+    code: str
+    title: str
+    total_questions: int
+    total_marks: int
+    target_centres: int
+    status: str
+
+
+class TrusteePortalProfileOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    role: str
+    email: str
+    key_id: str
+    key_fingerprint: str
+    public_key_pem: str
+    status: str
+    signing_key_status: str
+    mfa_status: str
+    last_authenticated_at: datetime | None = None
+    assigned_exams: list[AssignedExamSummaryOut] = Field(default_factory=list)
+    revoked_at: datetime | None = None
+    created_at: datetime
+    approval_history: list[TrusteeApprovalOut] = Field(default_factory=list)
+    rejection_history: list[TrusteeRejectionOut] = Field(default_factory=list)
+
+
+class TrusteeAuthLoginIn(BaseModel):
+    trustee_code: str = Field(min_length=2, max_length=32)
+    token: str = Field(min_length=8)
+
+
+class TrusteeAuthLoginOut(BaseModel):
+    role: Literal["EXAM_TRUSTEE"] = "EXAM_TRUSTEE"
+    authenticated: bool
+    profile: TrusteePortalProfileOut
+
+
+class TrusteeIntegrityCheckResponse(BaseModel):
+    release_request_id: int
+    exam_id: int
+    registry_id: int
+    registry_code: str
+    registry_version: int
+    merkle_root: str
+    overall_status: Literal["verified", "failed", "pending", "not_available"]
+    checked_at: datetime
+    checks: dict[str, Literal["verified", "failed", "pending", "not_available"]]
+    sample_proof_centre_code: str | None = None
+    sample_proof_valid: bool | None = None
+    package_verified_count: int = 0
+    package_total_count: int = 0
+    failure_reasons: list[str] = Field(default_factory=list)
+
+
+class TrusteePortalRequestRowOut(BaseModel):
+    id: int
+    request_code: str
+    exam_id: int
+    exam_code: str
+    exam_title: str
+    exam_total_questions: int
+    exam_total_marks: int
+    registry_id: int
+    registry_code: str
+    registry_version: int
+    merkle_root: str
+    commitment_status: str
+    release_scope: str
+    target_centre_id: int | None = None
+    total_assigned_centres: int
+    online_centres: int
+    offline_centres: int
+    quorum_required: int
+    approval_count: int
+    rejection_count: int
+    display_status: Literal[
+        "pending",
+        "awaiting_quorum",
+        "quorum_reached",
+        "authorized",
+        "rejected",
+        "expired",
+        "revoked",
+    ]
+    raw_status: str
+    window_start: datetime
+    window_end: datetime
+    expires_at: datetime
+    initiated_by: str
+    revoked_reason: str | None = None
+    created_at: datetime
+    my_decision: Literal["approved", "rejected", "pending"]
+    approvals: list[TrusteeApprovalOut] = Field(default_factory=list)
+    rejections: list[TrusteeRejectionOut] = Field(default_factory=list)
+    certificate: ReleaseCertificateOut | None = None
+    package_summary: dict[str, int] = Field(default_factory=dict)
+    trustees: list[TrusteeOut] = Field(default_factory=list)
+
+
+class TrusteeApproveRequestIn(BaseModel):
+    trustee_id: int | None = None
+    confirm_verification: bool = False
+    canonical_payload: dict[str, Any] | None = None
+    signature_b64: str | None = None
+
+
+class TrusteeRejectRequestIn(BaseModel):
+    trustee_id: int | None = None
+    reason: str = Field(min_length=3, max_length=500)
+    canonical_payload: dict[str, Any] | None = None
+    signature_b64: str | None = None
+
+
+class TrusteeCentreReadinessRowOut(BaseModel):
+    centre_id: int
+    centre_code: str
+    centre_name: str
+    city: str
+    region: str
+    connectivity_mode: str
+    assigned_paper_id: int
+    assigned_paper_code: str
+    package_code: str
+    package_sha256_prefix: str
+    package_verification_status: Literal["verified", "failed", "pending", "not_available"]
+    prestaged_offline: bool
+    offline_vault_status: Literal["ready", "not_staged", "not_applicable"]
+    envelope_ready: bool
+    last_sync_at: datetime | None = None
+    release_eligible: Literal["ready", "not_ready", "verification_failed"]
+
+
+class TrusteeCentreReadinessResponse(BaseModel):
+    summary: dict[str, int]
+    items: list[TrusteeCentreReadinessRowOut]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class TrusteeAuditRecordOut(BaseModel):
+    id: int
+    source: Literal["release_event", "package_audit"]
+    event_id: str
+    actor: str
+    event_type: str
+    mode: str
+    verification_status: Literal["verified", "failed"]
+    details: dict[str, Any]
+    timestamp: datetime
+
+
+class TrusteeSecurityAlertOut(BaseModel):
+    id: int
+    severity: Literal["critical", "high", "medium"]
+    alert_type: str
+    title: str
+    description: str
+    investigation_status: Literal["open", "resolved"]
+    exam_id: int | None = None
+    release_request_id: int | None = None
+    centre_id: int | None = None
+    timestamp: datetime
+
+
+class TrusteeMonitoringOut(BaseModel):
+    summary: dict[str, int]
+    active_request: TrusteePortalRequestRowOut | None = None
+    events: list[TrusteeAuditRecordOut] = Field(default_factory=list)
+
+
+class TrusteeOverviewOut(BaseModel):
+    pending_requests: int
+    awaiting_quorum_requests: int
+    approved_releases: int
+    rejected_requests: int
+    active_exams: list[AssignedExamSummaryOut]
+    active_request: TrusteePortalRequestRowOut | None = None
+    open_alerts_count: int
+    recent_activity: list[TrusteeAuditRecordOut]
+    trustee: TrusteePortalProfileOut
+
 
 
 

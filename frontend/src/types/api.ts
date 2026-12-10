@@ -1,6 +1,23 @@
 export type DifficultyLevel = 'easy' | 'medium' | 'hard';
 export type CorrectOption = 'A' | 'B' | 'C' | 'D';
 export type QuestionStatus = 'active' | 'draft' | 'retired';
+export type DatabaseHealthState =
+  | 'online'
+  | 'offline'
+  | 'starting'
+  | 'migration_required'
+  | 'error';
+
+export interface HealthStatus {
+  status: string;
+  db_state: DatabaseHealthState;
+  database: string;
+  postgres_version: string;
+  alembic_revision?: string | null;
+  alembic_head?: string | null;
+  migrations_current: boolean;
+  detail?: string | null;
+}
 
 export interface Topic {
   id: number;

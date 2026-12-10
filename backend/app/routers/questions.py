@@ -11,6 +11,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import require_admin_custodian
 from app.database import get_db
 from app.models import Question, Setter, Topic
 from app.schemas import (
@@ -22,7 +23,11 @@ from app.schemas import (
 )
 from app.services.validation import normalize_content_hash
 
-router = APIRouter(prefix="/api/questions", tags=["questions"])
+router = APIRouter(
+    prefix="/api/questions",
+    tags=["questions"],
+    dependencies=[Depends(require_admin_custodian)],
+)
 
 
 def _to_question_out(q: Question, topic: Topic, setter: Setter) -> QuestionOut:

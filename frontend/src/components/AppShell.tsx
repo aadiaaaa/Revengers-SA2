@@ -10,46 +10,56 @@ import {
   KeyRound,
   Layers,
   Lock,
+  LogOut,
   Menu,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
-import type { Exam } from '../types/api';
+import type { DatabaseHealthState, Exam } from '../types/api';
+import type { AuthenticatedUser } from '../types/rbac';
 
 interface AppShellProps {
   children: React.ReactNode;
   activeExam: Exam | null;
   bankHealthy: boolean | null;
-  totalQuestions: number;
-  dbConnected: boolean | null;
+  totalQuestions: number | null;
+  dbState: DatabaseHealthState;
+  dbDetail?: string | null;
+  user?: AuthenticatedUser | null;
+  onLogout?: () => void;
 }
 
 const NAV_GROUPS = [
   {
     label: 'Command',
     items: [
-      { to: '/', label: 'Overview', icon: Activity },
+      { to: '/admin', label: 'Overview', icon: Activity },
+      { to: '/admin/users', label: 'Users & Roles', icon: Users },
+      { to: '/admin/security', label: 'Security & Audit', icon: ShieldAlert },
     ],
   },
   {
     label: 'Question Bank',
     items: [
-      { to: '/questions', label: 'Question Bank', icon: BookOpen },
-      { to: '/topics', label: 'Topics', icon: Layers },
-      { to: '/setters', label: 'Setters', icon: Users },
+      { to: '/admin/questions', label: 'Question Bank', icon: BookOpen },
+      { to: '/admin/topics', label: 'Topics', icon: Layers },
+      { to: '/admin/setters', label: 'Setters', icon: Users },
     ],
   },
   {
-    label: 'Paper Factory',
+    label: 'Paper Factory & Vault',
     items: [
-      { to: '/exams', label: 'Exam Config', icon: SlidersHorizontal },
-      { to: '/factory', label: 'Paper Factory', icon: Cpu },
-      { to: '/papers', label: 'Centre Papers', icon: FileText },
-      { to: '/packages', label: 'Encrypted Packages', icon: Lock },
-      { to: '/registry', label: 'Merkle Registry', icon: GitBranch },
-      { to: '/release', label: 'Release Control', icon: KeyRound },
+      { to: '/admin/exams', label: 'Exam Config', icon: SlidersHorizontal },
+      { to: '/admin/factory', label: 'Paper Factory', icon: Cpu },
+      { to: '/admin/papers', label: 'Centre Papers', icon: FileText },
+      { to: '/admin/packages', label: 'Encrypted Packages', icon: Lock },
+      { to: '/admin/registry', label: 'Merkle Registry', icon: GitBranch },
+      { to: '/admin/release', label: 'Release Control', icon: KeyRound },
+      { to: '/admin/profile', label: 'Profile & Security', icon: UserCheck },
     ],
   },
 ];
@@ -59,9 +69,32 @@ export function AppShell({
   activeExam,
   bankHealthy,
   totalQuestions,
-  dbConnected,
+  dbState,
+  dbDetail,
+  user,
+  onLogout,
 }: AppShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const dbStatusMeta: Record<
+    DatabaseHealthState,
+    { label: string; textClass: string; dotClass: string }
+  > = {
+    online: { label: 'Connected', textClass: 'text-emerald-400', dotClass: 'bg-emerald-400' },
+    starting: {
+      label: 'Starting…',
+      textClass: 'text-amber-300',
+      dotClass: 'bg-amber-300 animate-pulse',
+    },
+    migration_required: {
+      label: 'Migration Required',
+      textClass: 'text-amber-400',
+      dotClass: 'bg-amber-400',
+    },
+    error: { label: 'Connection Error', textClass: 'text-red-400', dotClass: 'bg-red-400' },
+    offline: { label: 'Offline', textClass: 'text-red-400', dotClass: 'bg-red-400' },
+  };
+  const dbBadge = dbStatusMeta[dbState];
 
   const railContent = (
     <div className="flex h-full flex-col bg-[#0D1B2A] text-slate-100">
@@ -98,7 +131,7 @@ export function AppShell({
                   <li key={item.to}>
                     <NavLink
                       to={item.to}
-                      end={item.to === '/'}
+                      end={item.to === '/admin'}
                       onClick={() => setMobileOpen(false)}
                       className={({ isActive }) =>
                         `flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
@@ -120,27 +153,41 @@ export function AppShell({
       </nav>
 
       <div className="border-t border-white/10 p-4 text-xs text-slate-400">
-        <div className="flex items-center justify-between">
+        {user && (
+          <div className="mb-3 rounded border border-white/10 bg-white/5 px-2.5 py-2">
+            <div className="truncate font-medium text-white">{user.full_name}</div>
+            <div className="truncate font-mono text-[10px] text-emerald-300">
+              @{user.username} · {user.role_code}
+            </div>
+          </div>
+        )}
+        <div className="flex items-center justify-between" title={dbDetail ?? undefined}>
           <span>PostgreSQL Store</span>
-          <span
-            className={`inline-flex items-center gap-1.5 font-mono text-[11px] ${
-              dbConnected === false ? 'text-red-400' : 'text-emerald-400'
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                dbConnected === false ? 'bg-red-400' : 'bg-emerald-400'
-              }`}
-            />
-            {dbConnected === false ? 'Offline' : 'Connected'}
+          <span className={`inline-flex items-center gap-1.5 font-mono text-[11px] ${dbBadge.textClass}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${dbBadge.dotClass}`} />
+            {dbBadge.label}
           </span>
         </div>
         <div className="mt-1.5 flex items-center justify-between">
           <span>Bank Inventory</span>
           <span className="font-mono text-slate-200 tabular-nums">
-            {totalQuestions.toLocaleString()} items
+            {totalQuestions !== null
+              ? `${totalQuestions.toLocaleString()} items`
+              : dbState === 'starting'
+                ? 'Checking…'
+                : 'Unavailable'}
           </span>
         </div>
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-md border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sign Out
+          </button>
+        )}
       </div>
     </div>
   );
