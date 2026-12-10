@@ -1,0 +1,680 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Topic(Base):
+    __tablename__ = "topics"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    display_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    questions: Mapped[list["Question"]] = relationship("Question", back_populates="topic")
+    setters: Mapped[list["Setter"]] = relationship("Setter", back_populates="primary_topic")
+
+
+class Setter(Base):
+    __tablename__ = "setters"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    email: Mapped[str] = mapped_column(String(180), unique=True, nullable=False)
+    department: Mapped[str] = mapped_column(String(120), nullable=False)
+    primary_topic_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("topics.id", ondelete="SET NULL"), nullable=True
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    primary_topic: Mapped[Topic | None] = relationship("Topic", back_populates="setters")
+    questions: Mapped[list["Question"]] = relationship("Question", back_populates="setter")
+
+
+class Question(Base):
+    __tablename__ = "questions"
+    __table_args__ = (
+        CheckConstraint("correct_option IN ('A', 'B', 'C', 'D')", name="ck_questions_correct_option"),
+        CheckConstraint("difficulty IN ('easy', 'medium', 'hard')", name="ck_questions_difficulty"),
+        CheckConstraint("status IN ('active', 'draft', 'retired')", name="ck_questions_status"),
+        CheckConstraint("marks > 0", name="ck_questions_marks_positive"),
+        CheckConstraint("usage_count >= 0", name="ck_questions_usage_non_negative"),
+        Index("ix_questions_topic_status_diff", "topic_id", "status", "difficulty"),
+        Index("ix_questions_setter_status", "setter_id", "status"),
+        Index("ix_questions_usage_count", "usage_count"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    topic_id: Mapped[int] = mapped_column(Integer, ForeignKey("topics.id", ondelete="RESTRICT"), nullable=False)
+    setter_id: Mapped[int] = mapped_column(Integer, ForeignKey("setters.id", ondelete="RESTRICT"), nullable=False)
+    stem: Mapped[str] = mapped_column(Text, nullable=False)
+    option_a: Mapped[str] = mapped_column(Text, nullable=False)
+    option_b: Mapped[str] = mapped_column(Text, nullable=False)
+    option_c: Mapped[str] = mapped_column(Text, nullable=False)
+    option_d: Mapped[str] = mapped_column(Text, nullable=False)
+    correct_option: Mapped[str] = mapped_column(String(1), nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(16), nullable=False)
+    marks: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    usage_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    content_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    topic: Mapped[Topic] = relationship("Topic", back_populates="questions")
+    setter: Mapped[Setter] = relationship("Setter", back_populates="questions")
+    paper_links: Mapped[list["PaperQuestion"]] = relationship("PaperQuestion", back_populates="question")
+
+
+class Exam(Base):
+    __tablename__ = "exams"
+    __table_args__ = (
+        CheckConstraint("total_questions > 0", name="ck_exams_total_questions_pos"),
+        CheckConstraint("questions_per_topic > 0", name="ck_exams_q_per_topic_pos"),
+        CheckConstraint("max_per_setter > 0", name="ck_exams_max_per_setter_pos"),
+        CheckConstraint("marks_per_question > 0", name="ck_exams_marks_per_q_pos"),
+        CheckConstraint("total_marks = total_questions * marks_per_question", name="ck_exams_total_marks_consistent"),
+        CheckConstraint("target_centres > 0", name="ck_exams_target_centres_pos"),
+        CheckConstraint("target_easy >= 0 AND target_medium >= 0 AND target_hard >= 0", name="ck_exams_diff_non_neg"),
+        CheckConstraint("target_easy + target_medium + target_hard = total_questions", name="ck_exams_diff_sum"),
+        CheckConstraint("difficulty_tolerance >= 0", name="ck_exams_diff_tol_non_neg"),
+        CheckConstraint("status IN ('configured', 'generating', 'completed', 'failed')", name="ck_exams_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    total_questions: Mapped[int] = mapped_column(Integer, nullable=False, default=90)
+    questions_per_topic: Mapped[int] = mapped_column(Integer, nullable=False, default=9)
+    max_per_setter: Mapped[int] = mapped_column(Integer, nullable=False, default=6)
+    marks_per_question: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    total_marks: Mapped[int] = mapped_column(Integer, nullable=False, default=90)
+    target_centres: Mapped[int] = mapped_column(Integer, nullable=False, default=500)
+    target_easy: Mapped[int] = mapped_column(Integer, nullable=False, default=27)
+    target_medium: Mapped[int] = mapped_column(Integer, nullable=False, default=45)
+    target_hard: Mapped[int] = mapped_column(Integer, nullable=False, default=18)
+    difficulty_tolerance: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="configured")
+    active_job_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("generation_jobs.id", name="fk_exams_active_job_id", ondelete="SET NULL", use_alter=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    jobs: Mapped[list["GenerationJob"]] = relationship(
+        "GenerationJob",
+        back_populates="exam",
+        foreign_keys="GenerationJob.exam_id",
+        cascade="all, delete-orphan",
+    )
+    papers: Mapped[list["Paper"]] = relationship("Paper", back_populates="exam", cascade="all, delete-orphan")
+
+
+class Centre(Base):
+    __tablename__ = "centres"
+    __table_args__ = (
+        CheckConstraint("capacity > 0", name="ck_centres_capacity_pos"),
+        CheckConstraint("connectivity_mode IN ('online', 'offline')", name="ck_centres_connectivity_mode"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    city: Mapped[str] = mapped_column(String(100), nullable=False)
+    region: Mapped[str] = mapped_column(String(80), nullable=False)
+    capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
+    connectivity_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="online")
+    x25519_public_key_b64: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    papers: Mapped[list["Paper"]] = relationship("Paper", back_populates="centre")
+
+
+class GenerationJob(Base):
+    __tablename__ = "generation_jobs"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'running', 'completed', 'failed')", name="ck_jobs_status"),
+        CheckConstraint("requested_papers > 0", name="ck_jobs_requested_pos"),
+        CheckConstraint("generated_papers >= 0", name="ck_jobs_generated_non_neg"),
+        Index("ix_generation_jobs_exam_created", "exam_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    seed: Mapped[int] = mapped_column(Integer, nullable=False, default=202601)
+    requested_papers: Mapped[int] = mapped_column(Integer, nullable=False)
+    generated_papers: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    progress_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    validation_summary: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    overlap_metrics: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    usage_metrics: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    exam: Mapped[Exam] = relationship("Exam", back_populates="jobs", foreign_keys=[exam_id])
+    papers: Mapped[list["Paper"]] = relationship("Paper", back_populates="job", cascade="all, delete-orphan")
+
+
+class Paper(Base):
+    __tablename__ = "papers"
+    __table_args__ = (
+        UniqueConstraint("job_id", "centre_id", name="uq_papers_job_centre"),
+        UniqueConstraint("job_id", "paper_code", name="uq_papers_job_code"),
+        UniqueConstraint("job_id", "question_set_hash", name="uq_papers_job_hash"),
+        CheckConstraint("total_questions > 0", name="ck_papers_total_q_pos"),
+        CheckConstraint("total_marks > 0", name="ck_papers_total_marks_pos"),
+        Index("ix_papers_exam_job", "exam_id", "job_id"),
+        Index("ix_papers_centre", "centre_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("generation_jobs.id", ondelete="CASCADE"), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="RESTRICT"), nullable=False)
+    paper_code: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    question_set_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    total_questions: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_marks: Mapped[int] = mapped_column(Integer, nullable=False)
+    easy_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    medium_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    hard_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_setter_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    distinct_setters: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_overlap_with_other: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    mean_overlap_with_other: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    is_valid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    validation_details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    exam: Mapped[Exam] = relationship("Exam", back_populates="papers")
+    job: Mapped[GenerationJob] = relationship("GenerationJob", back_populates="papers")
+    centre: Mapped[Centre] = relationship("Centre", back_populates="papers")
+    paper_questions: Mapped[list["PaperQuestion"]] = relationship(
+        "PaperQuestion",
+        back_populates="paper",
+        order_by="PaperQuestion.position",
+        cascade="all, delete-orphan",
+    )
+    encrypted_packages: Mapped[list["EncryptedPackage"]] = relationship(
+        "EncryptedPackage",
+        back_populates="paper",
+        order_by="EncryptedPackage.package_version.desc()",
+        cascade="all, delete-orphan",
+    )
+
+
+class PaperQuestion(Base):
+    __tablename__ = "paper_questions"
+    __table_args__ = (
+        UniqueConstraint("paper_id", "question_id", name="uq_paper_questions_paper_question"),
+        UniqueConstraint("paper_id", "position", name="uq_paper_questions_paper_position"),
+        CheckConstraint("position >= 1", name="ck_paper_questions_position_pos"),
+        CheckConstraint("marks > 0", name="ck_paper_questions_marks_pos"),
+        Index("ix_paper_questions_question_id", "question_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    paper_id: Mapped[int] = mapped_column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    question_id: Mapped[int] = mapped_column(Integer, ForeignKey("questions.id", ondelete="RESTRICT"), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    marks: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+    paper: Mapped[Paper] = relationship("Paper", back_populates="paper_questions")
+    question: Mapped[Question] = relationship("Question", back_populates="paper_links")
+
+
+class EncryptedPackage(Base):
+    __tablename__ = "encrypted_packages"
+    __table_args__ = (
+        UniqueConstraint("paper_id", "package_version", name="uq_encrypted_packages_paper_version"),
+        CheckConstraint("package_version >= 1", name="ck_encrypted_packages_version_pos"),
+        CheckConstraint(
+            "encryption_status IN ('encrypted', 'failed')",
+            name="ck_encrypted_packages_enc_status",
+        ),
+        CheckConstraint(
+            "signature_status IN ('verified', 'invalid', 'unverified')",
+            name="ck_encrypted_packages_sig_status",
+        ),
+        CheckConstraint(
+            "integrity_status IN ('verified', 'failed', 'unverified')",
+            name="ck_encrypted_packages_int_status",
+        ),
+        CheckConstraint(
+            "release_status IN ('locked')",
+            name="ck_encrypted_packages_release_locked",
+        ),
+        Index("ix_encrypted_packages_exam_centre", "exam_id", "centre_id"),
+        Index("ix_encrypted_packages_paper", "paper_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    paper_id: Mapped[int] = mapped_column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="RESTRICT"), nullable=False)
+    package_code: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    package_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    manifest_version: Mapped[str] = mapped_column(String(16), nullable=False, default="1.0")
+    algorithm: Mapped[str] = mapped_column(String(32), nullable=False, default="AES-256-GCM")
+    kdf_algorithm: Mapped[str] = mapped_column(String(32), nullable=False, default="HKDF-SHA256")
+    signature_algorithm: Mapped[str] = mapped_column(String(32), nullable=False, default="Ed25519")
+    signing_key_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    question_set_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    encrypted_questions_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    encrypted_answer_key_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    package_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    questions_nonce_b64: Mapped[str] = mapped_column(String(32), nullable=False)
+    answer_key_nonce_b64: Mapped[str] = mapped_column(String(32), nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    manifest_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    manifest_signature_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    encryption_status: Mapped[str] = mapped_column(String(32), nullable=False, default="encrypted")
+    signature_status: Mapped[str] = mapped_column(String(32), nullable=False, default="verified")
+    integrity_status: Mapped[str] = mapped_column(String(32), nullable=False, default="verified")
+    release_status: Mapped[str] = mapped_column(String(32), nullable=False, default="locked")
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    paper: Mapped[Paper] = relationship("Paper", back_populates="encrypted_packages")
+    exam: Mapped[Exam] = relationship("Exam")
+    centre: Mapped[Centre] = relationship("Centre")
+    audit_logs: Mapped[list["PackageAuditLog"]] = relationship(
+        "PackageAuditLog",
+        back_populates="package",
+        order_by="PackageAuditLog.created_at.desc()",
+        cascade="all, delete-orphan",
+    )
+
+
+class PackageAuditLog(Base):
+    __tablename__ = "package_audit_logs"
+    __table_args__ = (
+        CheckConstraint("outcome IN ('success', 'failure')", name="ck_pkg_audit_outcome"),
+        Index("ix_pkg_audit_package_created", "package_id", "created_at"),
+        Index("ix_pkg_audit_exam_centre", "exam_id", "centre_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    package_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("encrypted_packages.id", ondelete="CASCADE"), nullable=True
+    )
+    paper_id: Mapped[int] = mapped_column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="RESTRICT"), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(24), nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    package: Mapped[EncryptedPackage | None] = relationship("EncryptedPackage", back_populates="audit_logs")
+
+
+class AssignmentRegistry(Base):
+    __tablename__ = "assignment_registries"
+    __table_args__ = (
+        UniqueConstraint("exam_id", "registry_version", name="uq_assignment_registries_exam_version"),
+        CheckConstraint("registry_version >= 1", name="ck_assignment_registries_version_pos"),
+        CheckConstraint("leaf_count >= 1", name="ck_assignment_registries_leaf_count_pos"),
+        CheckConstraint("status IN ('committed', 'superseded')", name="ck_assignment_registries_status"),
+        Index("ix_assignment_registries_exam_version", "exam_id", "registry_version"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    registry_code: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("generation_jobs.id", ondelete="CASCADE"), nullable=False)
+    registry_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    merkle_root: Mapped[str] = mapped_column(String(64), nullable=False)
+    leaf_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="committed")
+    previous_registry_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("assignment_registries.id", ondelete="RESTRICT"), nullable=True
+    )
+    correction_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    initiated_by: Mapped[str] = mapped_column(String(120), nullable=False, default="system-custodian")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    exam: Mapped[Exam] = relationship("Exam")
+    job: Mapped[GenerationJob] = relationship("GenerationJob")
+    previous_registry: Mapped["AssignmentRegistry | None"] = relationship(
+        "AssignmentRegistry", remote_side=[id]
+    )
+    leaves: Mapped[list["AssignmentRegistryLeaf"]] = relationship(
+        "AssignmentRegistryLeaf",
+        back_populates="assignment_registry",
+        order_by="AssignmentRegistryLeaf.leaf_index",
+        cascade="all, delete-orphan",
+    )
+    commitment: Mapped["AssignmentRegistryCommitment | None"] = relationship(
+        "AssignmentRegistryCommitment",
+        back_populates="assignment_registry",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+
+
+class AssignmentRegistryLeaf(Base):
+    __tablename__ = "assignment_registry_leaves"
+    __table_args__ = (
+        UniqueConstraint("registry_id", "leaf_index", name="uq_registry_leaves_index"),
+        UniqueConstraint("registry_id", "centre_id", name="uq_registry_leaves_centre"),
+        UniqueConstraint("registry_id", "leaf_hash", name="uq_registry_leaves_hash"),
+        CheckConstraint("leaf_index >= 0", name="ck_registry_leaves_index_non_neg"),
+        Index("ix_registry_leaves_registry_centre", "registry_id", "centre_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    registry_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("assignment_registries.id", ondelete="CASCADE"), nullable=False
+    )
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="RESTRICT"), nullable=False)
+    paper_id: Mapped[int] = mapped_column(Integer, ForeignKey("papers.id", ondelete="RESTRICT"), nullable=False)
+    package_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("encrypted_packages.id", ondelete="RESTRICT"), nullable=False
+    )
+    package_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    question_set_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    encrypted_package_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    canonical_record: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    leaf_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    leaf_index: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    assignment_registry: Mapped[AssignmentRegistry] = relationship("AssignmentRegistry", back_populates="leaves")
+    centre: Mapped[Centre] = relationship("Centre")
+
+
+class AssignmentRegistryCommitment(Base):
+    __tablename__ = "assignment_registry_commitments"
+    __table_args__ = (
+        CheckConstraint(
+            "verification_status IN ('verified', 'invalid', 'tampered')",
+            name="ck_registry_commitments_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    registry_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("assignment_registries.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    signing_key_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    signature_algorithm: Mapped[str] = mapped_column(String(32), nullable=False, default="Ed25519")
+    signature_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    canonical_commitment: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    commitment_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    archive_ref: Mapped[str] = mapped_column(String(128), nullable=False)
+    verification_status: Mapped[str] = mapped_column(String(32), nullable=False, default="verified")
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    assignment_registry: Mapped[AssignmentRegistry] = relationship("AssignmentRegistry", back_populates="commitment")
+
+
+class Trustee(Base):
+    __tablename__ = "trustees"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'revoked')", name="ck_trustees_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    role: Mapped[str] = mapped_column(String(120), nullable=False)
+    email: Mapped[str] = mapped_column(String(180), unique=True, nullable=False)
+    key_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    public_key_pem: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    approvals: Mapped[list["TrusteeApproval"]] = relationship("TrusteeApproval", back_populates="trustee")
+
+
+class ReleaseRequest(Base):
+    __tablename__ = "release_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "release_scope IN ('all_centres', 'online_only', 'offline_only', 'single_centre')",
+            name="ck_release_requests_scope",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'authorized', 'expired', 'revoked')",
+            name="ck_release_requests_status",
+        ),
+        CheckConstraint("quorum_required >= 3", name="ck_release_requests_quorum"),
+        Index("ix_release_requests_exam", "exam_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    request_code: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    registry_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("assignment_registries.id", ondelete="RESTRICT"), nullable=False
+    )
+    registry_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    merkle_root: Mapped[str] = mapped_column(String(64), nullable=False)
+    release_scope: Mapped[str] = mapped_column(String(24), nullable=False, default="all_centres")
+    target_centre_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="RESTRICT"), nullable=True
+    )
+    quorum_required: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    window_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    initiated_by: Mapped[str] = mapped_column(String(120), nullable=False, default="examination-controller")
+    revoked_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    exam: Mapped[Exam] = relationship("Exam")
+    assignment_registry: Mapped[AssignmentRegistry] = relationship("AssignmentRegistry")
+    target_centre: Mapped[Centre | None] = relationship("Centre")
+    approvals: Mapped[list["TrusteeApproval"]] = relationship(
+        "TrusteeApproval",
+        back_populates="release_request",
+        order_by="TrusteeApproval.approved_at.asc()",
+        cascade="all, delete-orphan",
+    )
+    certificate: Mapped["ReleaseCertificate | None"] = relationship(
+        "ReleaseCertificate",
+        back_populates="release_request",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+
+
+class TrusteeApproval(Base):
+    __tablename__ = "trustee_approvals"
+    __table_args__ = (
+        UniqueConstraint("release_request_id", "trustee_id", name="uq_trustee_approvals_req_trustee"),
+        UniqueConstraint("approval_nonce", name="uq_trustee_approvals_nonce"),
+        Index("ix_trustee_approvals_req", "release_request_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    release_request_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("release_requests.id", ondelete="CASCADE"), nullable=False
+    )
+    trustee_id: Mapped[int] = mapped_column(Integer, ForeignKey("trustees.id", ondelete="RESTRICT"), nullable=False)
+    key_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    approval_nonce: Mapped[str] = mapped_column(String(64), nullable=False)
+    canonical_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    signature_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    signature_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    release_request: Mapped[ReleaseRequest] = relationship("ReleaseRequest", back_populates="approvals")
+    trustee: Mapped[Trustee] = relationship("Trustee", back_populates="approvals")
+
+
+class ReleaseCertificate(Base):
+    __tablename__ = "release_certificates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    release_request_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("release_requests.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    certificate_code: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    registry_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("assignment_registries.id", ondelete="RESTRICT"), nullable=False
+    )
+    registry_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    merkle_root: Mapped[str] = mapped_column(String(64), nullable=False)
+    approval_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    trustee_approval_ids: Mapped[list[int]] = mapped_column(JSONB, nullable=False)
+    canonical_certificate: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    certificate_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    authority_key_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    authority_signature_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    release_request: Mapped[ReleaseRequest] = relationship("ReleaseRequest", back_populates="certificate")
+
+
+class CentreKeyEnvelope(Base):
+    __tablename__ = "centre_key_envelopes"
+    __table_args__ = (
+        UniqueConstraint("package_id", "registry_id", name="uq_centre_key_envelopes_pkg_reg"),
+        Index("ix_centre_key_envelopes_exam_centre", "exam_id", "centre_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="RESTRICT"), nullable=False)
+    paper_id: Mapped[int] = mapped_column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    package_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("encrypted_packages.id", ondelete="CASCADE"), nullable=False
+    )
+    registry_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("assignment_registries.id", ondelete="RESTRICT"), nullable=False
+    )
+    recipient_key_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    ephemeral_public_key_b64: Mapped[str] = mapped_column(String(64), nullable=False)
+    wrap_nonce_b64: Mapped[str] = mapped_column(String(32), nullable=False)
+    wrapped_key_ciphertext_b64: Mapped[str] = mapped_column(String(128), nullable=False)
+    wrapped_key_tag_b64: Mapped[str] = mapped_column(String(32), nullable=False)
+    binding_aad: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    envelope_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class ReleaseToken(Base):
+    __tablename__ = "release_tokens"
+    __table_args__ = (
+        UniqueConstraint("release_request_id", "centre_id", name="uq_release_tokens_req_centre"),
+        UniqueConstraint("token_nonce_hex", name="uq_release_tokens_nonce"),
+        CheckConstraint("token_byte_length <= 200", name="ck_release_tokens_max_200_bytes"),
+        CheckConstraint("status IN ('issued', 'consumed', 'revoked')", name="ck_release_tokens_status"),
+        Index("ix_release_tokens_req_centre", "release_request_id", "centre_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    certificate_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("release_certificates.id", ondelete="CASCADE"), nullable=False
+    )
+    release_request_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("release_requests.id", ondelete="CASCADE"), nullable=False
+    )
+    exam_id: Mapped[int] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="RESTRICT"), nullable=False)
+    package_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("encrypted_packages.id", ondelete="CASCADE"), nullable=False
+    )
+    registry_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("assignment_registries.id", ondelete="RESTRICT"), nullable=False
+    )
+    token_nonce_hex: Mapped[str] = mapped_column(String(64), nullable=False)
+    token_byte_length: Mapped[int] = mapped_column(Integer, nullable=False)
+    token_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    token_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    issuer_key_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="issued")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class TokenReplayRecord(Base):
+    __tablename__ = "token_replay_records"
+    __table_args__ = (
+        UniqueConstraint("token_nonce_hex", name="uq_token_replay_nonce"),
+        Index("ix_token_replay_centre", "centre_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    token_nonce_hex: Mapped[str] = mapped_column(String(64), nullable=False)
+    centre_id: Mapped[int] = mapped_column(Integer, ForeignKey("centres.id", ondelete="RESTRICT"), nullable=False)
+    token_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("release_tokens.id", ondelete="SET NULL"), nullable=True
+    )
+    consumed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class CentreReleaseEvent(Base):
+    __tablename__ = "centre_release_events"
+    __table_args__ = (
+        CheckConstraint("mode IN ('central', 'online', 'offline')", name="ck_centre_release_events_mode"),
+        CheckConstraint("outcome IN ('success', 'failure')", name="ck_centre_release_events_outcome"),
+        Index("ix_centre_release_events_centre_created", "centre_id", "created_at"),
+        Index("ix_centre_release_events_req", "release_request_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    exam_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=True)
+    centre_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("centres.id", ondelete="RESTRICT"), nullable=True
+    )
+    release_request_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("release_requests.id", ondelete="CASCADE"), nullable=True
+    )
+    package_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("encrypted_packages.id", ondelete="SET NULL"), nullable=True
+    )
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)

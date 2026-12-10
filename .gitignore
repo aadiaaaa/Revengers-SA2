@@ -1,0 +1,17 @@
+# Python / Backend
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/.pgdata/
+backend/.pgdata.log
+backend/.packages/
+backend/.keys/
+backend/.commitments/
+backend/.centre_vaults/
+backend/.env
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
