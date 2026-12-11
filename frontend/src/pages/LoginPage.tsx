@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { VayronMark } from '../components/VayronLogo';
+import { RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { CleanMinimalSignIn } from '@/components/ui/clean-minimal-sign-in';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
@@ -200,12 +201,10 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
         <div>
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
-                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-              </div>
+              <VayronMark className="h-10 w-10" />
               <div>
                 <div className="text-base font-semibold tracking-tight text-foreground">
-                  Ghost Paper 2.0
+                  VAYRON
                 </div>
                 <div className="font-mono text-[11px] font-medium tracking-wide text-muted-foreground">
                   EXAMINATION SECURITY PLATFORM
@@ -264,7 +263,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
       {/* Right clean-minimal sign-in card */}
       <main className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-10 sm:px-8 lg:col-span-7">
         <CleanMinimalSignIn
-          title={resetMode ? 'Account Password Reset' : 'Sign in to Ghost Paper 2.0'}
+          title={resetMode ? 'Account Password Reset' : 'Sign in to VAYRON'}
           subtitle={
             resetMode
               ? 'Request a reset token or confirm a new password for your provisioned account.'

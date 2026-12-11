@@ -19,7 +19,7 @@ interface InvestigatorPortalAppProps {
 const INVESTIGATOR_NAV = [
   { to: '/forensics', label: 'Assigned Cases', icon: FileSearch },
   { to: '/forensics/traceability', label: 'Paper Traceability', icon: FileSearch },
-  { to: '/forensics/pulse', label: 'Ghost Pulse', icon: FileSearch },
+  { to: '/forensics/pulse', label: 'VAYRON Pulse', icon: FileSearch },
   { to: '/forensics/radar', label: 'Radar & Watermark', icon: FileSearch },
   { to: '/forensics/profile', label: 'Profile & Security', icon: UserCheck },
 ];
@@ -32,7 +32,7 @@ export function InvestigatorPortalApp({
 }: InvestigatorPortalAppProps) {
   return (
     <PortalShell
-      portalTitle="Ghost Forensics"
+      portalTitle="VAYRON Forensics"
       roleLabel="Forensic Investigator"
       scopeBadge="Assigned Investigations"
       user={user}

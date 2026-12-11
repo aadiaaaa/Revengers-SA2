@@ -347,7 +347,7 @@ export function GhostLockdownPanel({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <CorbelSegmentedControl
-          ariaLabel="Ghost Lockdown Views"
+          ariaLabel="VAYRON Lockdown Views"
           value={subTab}
           onChange={setSubTab}
           items={[

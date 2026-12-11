@@ -1,3 +1,4 @@
+import { API_ROOT } from '../lib/apiBase';
 import { getStoredAccessToken } from './authClient';
 import { ApiError } from './client';
 import type { MerkleProofSibling } from '../types/api';
@@ -15,7 +16,7 @@ import type {
   TrusteeSecurityAlert,
 } from '../types/trustee';
 
-const API_BASE = '/api/trustee';
+const API_BASE = `${API_ROOT}/trustee`;
 
 async function trusteeRequest<T>(
   path: string,

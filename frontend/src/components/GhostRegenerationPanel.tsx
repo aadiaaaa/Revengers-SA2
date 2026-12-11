@@ -245,7 +245,7 @@ export function GhostRegenerationPanel({
       )}
 
       {/* Regeneration Overview Strip */}
-      <section aria-label="Ghost Regeneration Overview" className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+      <section aria-label="VAYRON Regeneration Overview" className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
         <div className="gp-card p-3.5">
           <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
             Active Jobs

@@ -963,7 +963,7 @@ export interface CorrectResultsResponse {
   corrected_at: string | null;
 }
 
-// --- GHOST SENTINEL Phase 1 (Super Admin Security Monitoring) ---
+// --- VAYRON SENTINEL Phase 1 (Super Admin Security Monitoring) ---
 export type SentinelDeviceHealth = 'healthy' | 'degraded' | 'offline' | 'tampered' | 'flagged';
 export type SentinelSeverity = 'info' | 'low' | 'medium' | 'high' | 'critical';
 export type SentinelIncidentStatus = 'open' | 'investigating' | 'contained' | 'resolved' | 'false_positive';
@@ -1131,7 +1131,7 @@ export interface CentreSentinelStatusResponse {
   recent_events: SentinelEventItem[];
 }
 
-// --- GHOST LOCKDOWN Phase 2 ---
+// --- VAYRON LOCKDOWN Phase 2 ---
 export type PaperVersionStatus =
   | 'prepared'
   | 'encrypted'
@@ -1273,7 +1273,7 @@ export interface LockdownCentreNotification {
   updated_at: string;
 }
 
-// --- GHOST REGENERATION Phase 3 (Replacement Papers, Distribution & Activation) ---
+// --- VAYRON REGENERATION Phase 3 (Replacement Papers, Distribution & Activation) ---
 export type RegenerationOverallStatus =
   | 'pending_generation'
   | 'generated'
@@ -1375,7 +1375,7 @@ export interface RegenerationJobDetail {
   audit_timeline: RegenerationAuditEventItem[];
 }
 
-// --- GHOST FORENSICS Phase 4 (Investigation, Custody, Timeline, Correlation, Attribution & Reporting) ---
+// --- VAYRON FORENSICS Phase 4 (Investigation, Custody, Timeline, Correlation, Attribution & Reporting) ---
 export type ForensicCaseStatus = 'open' | 'under_investigation' | 'awaiting_review' | 'closed';
 export type ForensicConfidenceLevel = 'insufficient_evidence' | 'low' | 'moderate' | 'high';
 export type ForensicIntegrityStatus = 'verified' | 'unverified' | 'compromised';
@@ -1755,7 +1755,7 @@ export interface LeakMatchResult {
   created_at: string;
 }
 
-// --- Stage 3: GHOST PULSE Statistical Anomaly Engine ---
+// --- Stage 3: VAYRON PULSE Statistical Anomaly Engine ---
 export interface PulseFindingItem {
   id: number;
   finding_code: string;
@@ -1867,7 +1867,7 @@ export interface QuestionExposureEventItem {
   created_at: string;
 }
 
-// --- Stage 5 & 6: GHOST RADAR & Screen Watermark ---
+// --- Stage 5 & 6: VAYRON RADAR & Screen Watermark ---
 export interface RadarSightingItem {
   id: number;
   sighting_code: string;

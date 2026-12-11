@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { VayronMark } from '../../components/VayronLogo';
 import {
   Link,
   Navigate,
@@ -6,7 +7,7 @@ import {
   Routes,
   useSearchParams,
 } from 'react-router-dom';
-import { ArrowLeft, KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, KeyRound } from 'lucide-react';
 import { trusteeApi } from '../../api/trusteeClient';
 import { TrusteeShell } from '../../components/TrusteeShell';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
@@ -175,12 +176,10 @@ export function TrusteePortalApp({
         <div className="mx-auto w-full max-w-md rounded-2xl border border-border bg-card p-7 shadow-sm">
           <div className="flex items-center justify-between border-b border-border/70 pb-4">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-accent text-[var(--chart-2)]">
-                <ShieldCheck className="h-5 w-5" />
-              </div>
+              <VayronMark className="h-9 w-9" />
               <div>
                 <h1 className="text-base font-semibold tracking-tight text-foreground">
-                  Ghost Paper 2.0 · Trustee Portal
+                  VAYRON · Trustee Portal
                 </h1>
                 <p className="font-mono text-[11px] text-muted-foreground">
                   ROLE: EXAM_TRUSTEE · 3-OF-5 QUORUM

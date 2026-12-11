@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
+import { VayronMark } from './VayronLogo';
 import { motion } from 'motion/react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
   Building2,
-  ClipboardCheck,
   FileCheck2,
   KeyRound,
   LogOut,
@@ -154,9 +154,7 @@ function TrusteeSidebarBrand({
   return (
     <SidebarHeader className="border-b border-[var(--sidebar-border)]">
       <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-accent text-foreground">
-          <ClipboardCheck className="h-4.5 w-4.5" aria-hidden="true" />
-        </div>
+        <VayronMark className="h-8 w-8" />
         {!collapsed && (
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
@@ -347,7 +345,7 @@ export function TrusteeShell({
               <Menu className="h-5 w-5" />
             </button>
             <div className="flex items-center gap-2 text-xs text-muted-foreground md:hidden">
-              <span className="font-semibold text-foreground">Ghost Paper 2.0</span>
+              <span className="font-semibold text-foreground">VAYRON</span>
               <span className="text-border">/</span>
               <span>Trustee Portal</span>
             </div>

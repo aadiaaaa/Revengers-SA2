@@ -29,6 +29,20 @@ class AttendanceUpdateIn(BaseModel):
     attendance_status: Literal["pending", "present", "absent", "flagged"]
 
 
+class SessionControlIn(BaseModel):
+    action: Literal["start", "pause", "resume", "end"]
+    reason: str | None = Field(default=None, max_length=300)
+
+
+# Allowed session status transitions for invigilator controls.
+_SESSION_TRANSITIONS: dict[str, tuple[tuple[str, ...], str]] = {
+    "start": (("scheduled",), "live"),
+    "pause": (("live",), "paused"),
+    "resume": (("paused",), "live"),
+    "end": (("live", "paused"), "completed"),
+}
+
+
 class CreateIncidentIn(BaseModel):
     session_id: int | None = None
     student_id: int | None = None
@@ -349,3 +363,126 @@ def approve_cosign_unlock_as_invigilator(
         invigilator_user=ctx.user,
         invigilator_password=payload.password,
     )
+
+
+def _own_session(db: Session, ctx: AuthContext, session_id: int) -> ExamSession:
+    assert ctx.invigilator is not None
+    sess = db.get(ExamSession, session_id)
+    if sess is None:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    if sess.centre_id != ctx.invigilator.centre_id:
+        raise HTTPException(status_code=403, detail="Access denied: session belongs to another centre.")
+    return sess
+
+
+@router.post("/sessions/{session_id}/control")
+def control_session(
+    session_id: int,
+    payload: SessionControlIn,
+    ctx: AuthContext = Depends(require_invigilator_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    sess = _own_session(db, ctx, session_id)
+    centre = db.get(Centre, sess.centre_id)
+    if centre is not None and getattr(centre, "quarantined", False):
+        raise HTTPException(status_code=423, detail="Centre is quarantined; session controls are disabled.")
+    allowed_from, new_status = _SESSION_TRANSITIONS[payload.action]
+    if sess.status not in allowed_from:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot {payload.action} a session in status '{sess.status}'.",
+        )
+    previous = sess.status
+    sess.status = new_status
+    record_audit_log(
+        db,
+        action=f"invigilator_session_{payload.action}",
+        resource_type="exam_session",
+        resource_id=sess.id,
+        actor_user=ctx.user,
+        centre_id=sess.centre_id,
+        outcome="success",
+        details={"from": previous, "to": new_status, "reason": payload.reason},
+    )
+    db.commit()
+    return {"session_id": sess.id, "status": sess.status, "previous_status": previous}
+
+
+@router.get("/sessions/{session_id}/submissions")
+def session_submissions(
+    session_id: int,
+    ctx: AuthContext = Depends(require_invigilator_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    sess = _own_session(db, ctx, session_id)
+    rows = db.execute(
+        select(ExaminationAssignment, Student)
+        .join(Student, ExaminationAssignment.student_id == Student.id)
+        .where(ExaminationAssignment.session_id == sess.id)
+    ).all()
+    counts: dict[str, int] = {}
+    for a, _st in rows:
+        counts[a.submission_status] = counts.get(a.submission_status, 0) + 1
+    present = sum(1 for a, _ in rows if a.attendance_status == "present")
+    return {
+        "session_id": sess.id,
+        "session_status": sess.status,
+        "total_candidates": len(rows),
+        "present": present,
+        "by_submission_status": counts,
+    }
+
+
+@router.get("/sessions/{session_id}/timeline")
+def session_timeline(
+    session_id: int,
+    limit: int = Query(default=100, ge=1, le=500),
+    ctx: AuthContext = Depends(require_invigilator_ctx),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    sess = _own_session(db, ctx, session_id)
+    assignment_ids = [
+        str(i)
+        for i in db.scalars(
+            select(ExaminationAssignment.id).where(ExaminationAssignment.session_id == sess.id)
+        ).all()
+    ]
+    logs = db.scalars(
+        select(AuditLog)
+        .where(AuditLog.centre_id == sess.centre_id)
+        .where(
+            ((AuditLog.resource_type == "exam_session") & (AuditLog.resource_id == str(sess.id)))
+            | ((AuditLog.resource_type == "examination_assignment") & (AuditLog.resource_id.in_(assignment_ids or ["-"])))
+        )
+        .order_by(AuditLog.created_at.desc())
+        .limit(limit)
+    ).all()
+    events = [
+        {
+            "kind": "audit",
+            "at": log.created_at.isoformat(),
+            "action": log.action,
+            "actor": log.actor_username,
+            "actor_role": log.actor_role,
+            "outcome": log.outcome,
+            "details": log.details or {},
+        }
+        for log in logs
+    ]
+    incidents = db.scalars(
+        select(Incident).where(Incident.session_id == sess.id).order_by(Incident.id.desc()).limit(limit)
+    ).all() if hasattr(Incident, "session_id") else []
+    for inc in incidents:
+        events.append(
+            {
+                "kind": "incident",
+                "at": inc.created_at.isoformat() if getattr(inc, "created_at", None) else None,
+                "action": f"incident_{inc.severity}",
+                "actor": None,
+                "actor_role": "INVIGILATOR",
+                "outcome": inc.status,
+                "details": {"title": inc.title},
+            }
+        )
+    events.sort(key=lambda e: e["at"] or "", reverse=True)
+    return events[:limit]

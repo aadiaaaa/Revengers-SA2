@@ -1,4 +1,4 @@
-# Ghost Paper 2.0
+# VAYRON
 
 Constraint-aware examination question bank, paper factory, cryptographic packaging, Merkle assignment registry, and 3-of-5 trustee release platform built with **FastAPI**, **PostgreSQL**, **SQLAlchemy 2.0**, **Alembic**, **NumPy**, and **React + TypeScript + Tailwind CSS**.
 

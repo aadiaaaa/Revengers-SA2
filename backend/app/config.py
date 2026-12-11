@@ -87,11 +87,11 @@ class Settings(BaseSettings):
         default="development",
         validation_alias="GHOST_PAPER_ENV",
     )
-    app_name: str = "Ghost Paper 2.0 — Paper Factory & Cryptographic Vault"
+    app_name: str = "VAYRON — Paper Factory & Cryptographic Vault"
     database_url: str | None = None
     database_name: str = "ghost_paper"
     pg_data_dir: str = str(BACKEND_DIR / ".pgdata")
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://tauri.localhost,tauri://localhost"
 
     # Feature 2 — Key management & isolated package storage
     # In production (GHOST_PAPER_ENV=production), set all secrets/keys explicitly via env or KMS/HSM.
@@ -126,7 +126,7 @@ class Settings(BaseSettings):
     trustee_secrets_dir: str = str(BACKEND_DIR / "secrets")
     centre_vaults_dir: str = str(BACKEND_DIR / ".centre_vaults")
 
-    # GHOST SENTINEL — Phase 1 configurable escalation & monitoring parameters
+    # VAYRON SENTINEL — Phase 1 configurable escalation & monitoring parameters
     sentinel_agent_state_dir: str = str(BACKEND_DIR / ".sentinel_agent")
     sentinel_warning_window_minutes: int = 30
     sentinel_escalation_attempt_threshold: int = 3

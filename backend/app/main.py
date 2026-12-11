@@ -42,6 +42,7 @@ from app.routers import (
     setter_portal,
     setters,
     student_portal,
+    offline_centre,
     topics,
     traceability,
     trustee,
@@ -92,7 +93,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version="2.0.0",
-    description="Ghost Paper 2.0 — Feature 1: Question Bank & Constraint-Aware Paper Factory",
+    description="VAYRON — Feature 1: Question Bank & Constraint-Aware Paper Factory",
     lifespan=lifespan,
 )
 
@@ -131,6 +132,7 @@ app.include_router(setter_portal.router)
 app.include_router(centre_portal.router)
 app.include_router(invigilator_portal.router)
 app.include_router(student_portal.router)
+app.include_router(offline_centre.router)
 app.include_router(trustee.router)
 
 

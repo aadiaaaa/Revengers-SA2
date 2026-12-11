@@ -56,7 +56,7 @@
   --primitive-text-secondary: var(--muted-foreground);
   --primitive-ring: var(--sidebar-ring);
 
-  /* Legacy Ghost Paper token aliases mapped to OKLCH truth */
+  /* Legacy VAYRON token aliases mapped to OKLCH truth */
   --gp-canvas: var(--background);
   --gp-surface: var(--card);
   --gp-surface-subtle: var(--muted);
@@ -268,4 +268,17 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Phase 3: student exam lockdown — no text selection while an exam is active. */
+html.gp-exam-locked,
+html.gp-exam-locked * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+html.gp-exam-locked input,
+html.gp-exam-locked textarea {
+  -webkit-user-select: text;
+  user-select: text;
 }

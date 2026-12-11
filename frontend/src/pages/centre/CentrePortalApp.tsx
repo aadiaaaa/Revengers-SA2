@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Building2,
   CalendarClock,
+  ClipboardCheck,
   GraduationCap,
   Lock,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import { CentreReadinessView } from './CentreReadinessView';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { centreApi } from '../../api/authClient';
 import { AccountProfileView } from '../../components/AccountProfileView';
@@ -54,12 +56,13 @@ interface CentrePortalAppProps {
 
 const CENTRE_NAV = [
   { to: '/centre/overview', label: 'Centre Overview', icon: Building2 },
+  { to: '/centre/readiness', label: 'Readiness & History', icon: ClipboardCheck },
   { to: '/centre/invigilators', label: 'Invigilators', icon: Users },
   { to: '/centre/students', label: 'Candidates & Students', icon: GraduationCap },
   { to: '/centre/sessions', label: 'Sessions & Rosters', icon: CalendarClock },
   { to: '/centre/packages', label: 'Encrypted Packages', icon: Lock },
   { to: '/centre/devices', label: 'Devices & Sync', icon: Server },
-  { to: '/centre/sentinel', label: 'Ghost Sentinel', icon: ShieldAlert },
+  { to: '/centre/sentinel', label: 'VAYRON Sentinel', icon: ShieldAlert },
   { to: '/centre/incidents', label: 'Incidents & Audit', icon: AlertTriangle },
   { to: '/centre/profile', label: 'Profile & Security', icon: UserCheck },
 ];
@@ -223,6 +226,7 @@ export function CentrePortalApp({
 
       <Routes>
         <Route index element={<Navigate to="/centre/overview" replace />} />
+        <Route path="readiness" element={<CentreReadinessView />} />
         <Route
           path="overview"
           element={
@@ -943,7 +947,7 @@ export function CentrePortalApp({
             <div className="space-y-6">
               <CorbelPageHeader
                 eyebrow="Centre Storage Security Telemetry (Read-Only)"
-                title={`Ghost Sentinel · ${overview?.centre.code ?? user.centre_code ?? 'Centre'}`}
+                title={`VAYRON Sentinel · ${overview?.centre.code ?? user.centre_code ?? 'Centre'}`}
                 description="Endpoint storage integrity, agent heartbeat, offline synchronization health, warnings, and active security escalations scoped strictly to your centre."
                 badge={
                   sentinelStatus ? (
@@ -1003,7 +1007,7 @@ export function CentrePortalApp({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-sm font-semibold text-destructive">
                           <AlertTriangle className="h-4 w-4" />
-                          <span>Ghost Lockdown — Containment &amp; Operational Instructions</span>
+                          <span>VAYRON Lockdown — Containment &amp; Operational Instructions</span>
                         </div>
                         {sentinelStatus.centre_quarantined && (
                           <StatusBadge status="failed" label="Centre Quarantined" size="sm" />
@@ -1162,7 +1166,7 @@ export function CentrePortalApp({
                     {sentinelStatus.incidents.length === 0 ? (
                       <div className="p-6 text-center text-xs text-muted-foreground">
                         <ShieldCheck className="mx-auto mb-2 h-6 w-6 text-emerald-600 dark:text-emerald-400" />
-                        No active or historical Ghost Sentinel incidents reported for this centre.
+                        No active or historical VAYRON Sentinel incidents reported for this centre.
                       </div>
                     ) : (
                       <Table className="text-xs">
@@ -1266,7 +1270,7 @@ export function CentrePortalApp({
                 </>
               ) : (
                 <div className="gp-card p-8 text-center text-xs text-muted-foreground">
-                  Loading Ghost Sentinel telemetry…
+                  Loading VAYRON Sentinel telemetry…
                 </div>
               )}
             </div>

@@ -1,4 +1,4 @@
-# Ghost Paper 2.0 — Role-Based Hierarchy & Multi-Portal Authentication
+# VAYRON — Role-Based Hierarchy & Multi-Portal Authentication
 
 ## 1. Six Independent Portal Roles
 

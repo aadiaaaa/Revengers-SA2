@@ -43,7 +43,7 @@ export function PulseAnalyticsPage() {
       const rList = await api.listPulseRuns(targetId);
       setRuns(rList);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load GHOST PULSE analytics.');
+      setError(err instanceof Error ? err.message : 'Failed to load VAYRON PULSE analytics.');
     } finally {
       setBusy(false);
     }
@@ -64,11 +64,11 @@ export function PulseAnalyticsPage() {
     try {
       const res = await api.runPulseAnalysis(selectedExamId, true);
       setBanner(
-        `Completed GHOST PULSE run ${res.run_code}: ${res.submission_count} submissions, ${res.flagged_centres_count} advisory centre flags, ${res.flagged_pairs_count} collusion pairs.`
+        `Completed VAYRON PULSE run ${res.run_code}: ${res.submission_count} submissions, ${res.flagged_centres_count} advisory centre flags, ${res.flagged_pairs_count} collusion pairs.`
       );
       await loadData(selectedExamId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to execute GHOST PULSE analysis.');
+      setError(err instanceof Error ? err.message : 'Failed to execute VAYRON PULSE analysis.');
     } finally {
       setBusy(false);
     }
@@ -93,7 +93,7 @@ export function PulseAnalyticsPage() {
   return (
     <div className="space-y-6">
       <CorbelPageHeader
-        eyebrow="Stage 3 · GHOST PULSE"
+        eyebrow="Stage 3 · VAYRON PULSE"
         title="Post-Exam Statistical Cheating & Leak Analytics"
         description="3PL Item Response Theory calibration, response-time residual scoring, difficulty-adjusted centre comparison, and FDR-corrected wrong-answer collusion detection. Signals are advisory only."
         actions={

@@ -336,7 +336,7 @@ export function SentinelPage() {
     <div className="space-y-6">
       <CorbelPageHeader
         eyebrow="Phase 1 Centre-Side Storage Monitoring"
-        title="Ghost Sentinel — Security Operations"
+        title="VAYRON Sentinel — Security Operations"
         description="Tamper-evident hash-chained telemetry from examination centre agents, multi-attempt escalation timelines, and disconnected event synchronization."
         badge={
           overview ? (
@@ -452,7 +452,7 @@ export function SentinelPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <CorbelSegmentedControl
-          ariaLabel="Ghost Sentinel Console Views"
+          ariaLabel="VAYRON Sentinel Console Views"
           value={tab}
           onChange={setTab}
           items={[
@@ -460,7 +460,7 @@ export function SentinelPage() {
             { id: 'events', label: 'Security Events', count: eventsTotal },
             { id: 'devices', label: 'Monitoring Agents', count: devices.length },
             { id: 'lockdown', label: 'Containment & Lockdown' },
-            { id: 'regeneration', label: 'Ghost Regeneration' },
+            { id: 'regeneration', label: 'VAYRON Regeneration' },
           ]}
         />
         <span className="font-mono text-[11px] text-muted-foreground">
@@ -1135,7 +1135,7 @@ export function SentinelPage() {
           <DialogHeader>
             <DialogTitle>Enroll Centre Monitoring Agent</DialogTitle>
             <DialogDescription>
-              Register a centre host&apos;s Ed25519 public key so Ghost Sentinel can authenticate its
+              Register a centre host&apos;s Ed25519 public key so VAYRON Sentinel can authenticate its
               heartbeats and hash-chained telemetry. Private keys remain strictly on the centre host.
             </DialogDescription>
           </DialogHeader>

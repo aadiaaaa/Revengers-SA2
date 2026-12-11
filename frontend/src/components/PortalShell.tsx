@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
+import { VayronMark } from './VayronLogo';
 import { motion } from 'motion/react';
-import { Bell, LogOut, Menu, ShieldCheck, X } from 'lucide-react';
+import { Bell, LogOut, Menu, X } from 'lucide-react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import {
   Sidebar,
@@ -59,9 +60,7 @@ function PortalSidebarBrand({
   return (
     <SidebarHeader className="border-b border-[var(--sidebar-border)]">
       <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-accent text-foreground">
-          <ShieldCheck className="h-4.5 w-4.5" />
-        </div>
+        <VayronMark className="h-8 w-8" />
         {!collapsed && (
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
@@ -288,7 +287,7 @@ export function PortalShell({
               <Menu className="h-4 w-4" />
             </button>
             <div className="text-sm font-semibold tracking-tight text-foreground md:hidden">
-              Ghost Paper 2.0 · {portalTitle}
+              VAYRON · {portalTitle}
             </div>
             <DropdownNavigation
               navItems={topNavItems}

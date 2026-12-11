@@ -28,7 +28,7 @@ export interface CleanMinimalSignInProps {
 }
 
 export function CleanMinimalSignIn({
-  title = "Sign in to Ghost Paper 2.0",
+  title = "Sign in to VAYRON",
   subtitle = "Your assigned portal is determined automatically after authentication.",
   identifier,
   onIdentifierChange,

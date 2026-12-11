@@ -130,7 +130,7 @@ export function OverviewPage({ overview, loading, error, onRefresh }: OverviewPa
                 Initialize the 3,000-Question Benchmark Bank
               </div>
               <p className="mt-1.5 text-sm text-muted-foreground">
-                PostgreSQL schema is active and empty. Load the canonical Ghost Paper 2.0 dataset
+                PostgreSQL schema is active and empty. Load the canonical VAYRON dataset
                 (3,000 questions, 10 topics, 40 setters at 75 items each, 500 examination centres,
                 and the 90-mark exam blueprint) or import custom CSV/JSON batches under Question Bank.
               </p>

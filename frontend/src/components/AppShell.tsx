@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { VayronMark } from './VayronLogo';
 import { motion } from 'motion/react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -78,10 +79,10 @@ const NAV_GROUPS = [
       { to: '/admin/registry', label: 'Merkle Registry', icon: GitBranch },
       { to: '/admin/release', label: 'Release Control', icon: KeyRound },
       { to: '/admin/results', label: 'Results & Reports', icon: FileBarChart2 },
-      { to: '/admin/sentinel', label: 'Ghost Sentinel', icon: ShieldCheck },
-      { to: '/admin/forensics', label: 'Ghost Forensics', icon: FileSearch },
+      { to: '/admin/sentinel', label: 'VAYRON Sentinel', icon: ShieldCheck },
+      { to: '/admin/forensics', label: 'VAYRON Forensics', icon: FileSearch },
       { to: '/admin/traceability', label: 'Paper Traceability', icon: FileCheck2 },
-      { to: '/admin/pulse', label: 'Ghost Pulse', icon: Activity },
+      { to: '/admin/pulse', label: 'VAYRON Pulse', icon: Activity },
       { to: '/admin/radar', label: 'Radar & Watermark', icon: ShieldAlert },
       { to: '/admin/profile', label: 'Profile & Security', icon: UserCheck },
     ],
@@ -202,13 +203,13 @@ const TOP_NAV_ITEMS: DropdownNavItem[] = [
             to: '/admin/results',
           },
           {
-            label: 'Ghost Sentinel',
+            label: 'VAYRON Sentinel',
             description: 'Centre storage monitoring, incidents & hash-chain logs',
             icon: ShieldCheck,
             to: '/admin/sentinel',
           },
           {
-            label: 'Ghost Forensics',
+            label: 'VAYRON Forensics',
             description: 'Custody chains, timeline correlation & reports',
             icon: FileSearch,
             to: '/admin/forensics',
@@ -235,13 +236,11 @@ function AppSidebarBrand({
   return (
     <SidebarHeader className="border-b border-[var(--sidebar-border)]">
       <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-accent text-foreground">
-          <ShieldCheck className="h-4.5 w-4.5" aria-hidden="true" />
-        </div>
+        <VayronMark className="h-8 w-8" />
         {!collapsed && (
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
-              Ghost Paper 2.0
+              VAYRON
             </div>
             <div className="truncate font-mono text-[11px] text-muted-foreground">
               Super Admin Console

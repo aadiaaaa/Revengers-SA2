@@ -31,3 +31,6 @@ backend/.pgdata_backups/
 node_modules/
 dist/
 .vite/
+
+# Phase 4 centre node local state (device key, vault, local exam records)
+backend/.centre_node/

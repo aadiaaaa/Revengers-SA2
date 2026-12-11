@@ -33,6 +33,8 @@ ROLE_ALLOWED_API_PREFIXES: dict[str, tuple[str, ...]] = {
         "/api/exposure",
         "/api/radar",
         "/api/watermark",
+        "/api/metrics",
+        "/api/chaos",
         "/api/auth",
         "/api/health",
     ),

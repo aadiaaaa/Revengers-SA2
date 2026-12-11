@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { VayronMark } from '../../components/VayronLogo';
 import {
   Bookmark,
   CheckCircle2,
@@ -8,7 +9,9 @@ import {
   LogOut,
   ShieldAlert,
 } from 'lucide-react';
-import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { reportLockdownEvent, useExamLockdown } from '../../lib/examLockdown';
+import { ExamLockdownControls } from './ExamLockdownControls';
 import { studentApi } from '../../api/authClient';
 import { StudentResultsView } from './StudentResultsView';
 import { ConfirmActionDialog } from '../../components/ConfirmActionDialog';
@@ -86,6 +89,27 @@ function mapDisplayStatus(state: StudentExamState): {
       return { label: 'Submitted', variant: 'submitted' };
     case 'EXPIRED':
       return { label: 'Expired', variant: 'expired' };
+  }
+}
+
+const answersBackupKey = (assignmentId: number) => `gp_stu_answers_${assignmentId}`;
+
+type AnswerBackup = { answers: Record<string, 'A' | 'B' | 'C' | 'D'>; pending: boolean; savedAt: string };
+
+function readAnswerBackup(assignmentId: number): AnswerBackup | null {
+  try {
+    const raw = localStorage.getItem(answersBackupKey(assignmentId));
+    return raw ? (JSON.parse(raw) as AnswerBackup) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAnswerBackup(assignmentId: number, backup: AnswerBackup) {
+  try {
+    localStorage.setItem(answersBackupKey(assignmentId), JSON.stringify(backup));
+  } catch {
+    // storage unavailable
   }
 }
 
@@ -176,7 +200,18 @@ export function StudentPortalApp({
     try {
       const data = await studentApi.getExam();
       setExamData(data);
-      setAnswers(data.responses || {});
+      const backup = data.exam_state === 'IN_PROGRESS' ? readAnswerBackup(data.assignment_id) : null;
+      if (backup?.pending) {
+        // Recover answers that were made while offline / before an app restart.
+        const merged = { ...(data.responses || {}), ...backup.answers };
+        setAnswers(merged);
+        void studentApi
+          .saveAnswers(merged)
+          .then(() => writeAnswerBackup(data.assignment_id, { answers: merged, pending: false, savedAt: new Date().toISOString() }))
+          .catch(() => undefined);
+      } else {
+        setAnswers(data.responses || {});
+      }
       if (data.exam_state === 'IN_PROGRESS') {
         syncServerClock(data.expires_at, data.server_time);
       } else {
@@ -202,6 +237,66 @@ export function StudentPortalApp({
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [activeExamState]);
+
+  // ---- Phase 3: exam lockdown -------------------------------------------
+  const location = useLocation();
+  const lockAssignmentId = examData?.assignment_id ?? overview?.assignment?.assignment_id ?? 0;
+  const [exitAuthorizedFor, setExitAuthorizedFor] = useState<number | null>(null);
+  const lockdownActive =
+    activeExamState === 'IN_PROGRESS' && lockAssignmentId !== 0 && exitAuthorizedFor !== lockAssignmentId;
+  useExamLockdown(lockdownActive);
+
+  useEffect(() => {
+    if (!lockAssignmentId) return;
+    const flagKey = `gp_exam_active_${lockAssignmentId}`;
+    if (activeExamState === 'IN_PROGRESS') {
+      if (sessionStorage.getItem(flagKey) == null && localStorage.getItem(flagKey) != null) {
+        // The exam was active when the app last closed (crash / forced quit / restart).
+        reportLockdownEvent('app_recovered', 'Exam resumed after application restart');
+      }
+      localStorage.setItem(flagKey, '1');
+      sessionStorage.setItem(flagKey, '1');
+    } else if (activeExamState === 'SUBMITTED' || activeExamState === 'EXPIRED') {
+      localStorage.removeItem(flagKey);
+      sessionStorage.removeItem(flagKey);
+    }
+  }, [activeExamState, lockAssignmentId]);
+
+  useEffect(() => {
+    if (lockdownActive && !location.pathname.startsWith('/student/exam')) {
+      navigate('/student/exam', { replace: true });
+    }
+  }, [lockdownActive, location.pathname, navigate]);
+
+  // Autosave: persist answers 2.5 s after the last change, and retry pending offline saves.
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
+  const lastSavedRef = useRef<string>('');
+  useEffect(() => {
+    if (activeExamState !== 'IN_PROGRESS') return;
+    const snapshot = JSON.stringify(answers);
+    if (snapshot === lastSavedRef.current) return;
+    const t = window.setTimeout(() => {
+      lastSavedRef.current = snapshot;
+      void handlePersistAnswers(answersRef.current);
+    }, 2500);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answers, activeExamState]);
+  useEffect(() => {
+    if (activeExamState !== 'IN_PROGRESS' || !lockAssignmentId) return;
+    const retry = () => {
+      const b = readAnswerBackup(lockAssignmentId);
+      if (b?.pending) void handlePersistAnswers(b.answers);
+    };
+    const id = window.setInterval(retry, 10000);
+    window.addEventListener('online', retry);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('online', retry);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeExamState, lockAssignmentId]);
 
   useEffect(() => {
     if (activeExamState !== 'IN_PROGRESS' || !serverAnchorRef.current) {
@@ -260,9 +355,22 @@ export function StudentPortalApp({
     questionTimings?: Record<string, number>,
   ) {
     setSaving(true);
+    const backupId = examData?.assignment_id ?? overview?.assignment?.assignment_id ?? 0;
+    if (backupId) {
+      writeAnswerBackup(backupId, { answers: nextResponses, pending: true, savedAt: new Date().toISOString() });
+    }
     try {
       await studentApi.saveAnswers(nextResponses, questionTimings);
+      if (backupId) {
+        writeAnswerBackup(backupId, { answers: nextResponses, pending: false, savedAt: new Date().toISOString() });
+      }
+      setActionError(null);
     } catch (err) {
+      const offline = err instanceof Error && /failed to fetch|network/i.test(err.message);
+      if (offline) {
+        setActionError('Connection lost — answers are kept on this computer and will sync automatically.');
+        return;
+      }
       setActionError(err instanceof Error ? err.message : 'Unable to save responses.');
       await Promise.all([loadOverview(), loadExam()]);
     } finally {
@@ -348,6 +456,16 @@ export function StudentPortalApp({
         <Route path="*" element={<Navigate to="/student/overview" replace />} />
       </Routes>
 
+      {lockdownActive && (
+        <ExamLockdownControls
+          onAuthorized={(by) => {
+            setExitAuthorizedFor(lockAssignmentId);
+            setActionError(`Exam lockdown released by ${by}. Answers remain saved.`);
+            navigate('/student/overview');
+          }}
+        />
+      )}
+
       <ConfirmActionDialog
         open={confirmStartOpen}
         onOpenChange={setConfirmStartOpen}
@@ -395,9 +513,9 @@ function StudentLandingPage({
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between px-6">
           <div className="flex items-center gap-6">
             <div className="flex items-center gap-2.5">
-              <span className="h-2 w-2 rounded-full bg-primary" aria-hidden="true" />
+              <VayronMark className="h-6 w-6" />
               <span className="text-sm font-semibold tracking-tight text-foreground">
-                Ghost Paper 2.0
+                VAYRON
               </span>
             </div>
             <nav aria-label="Student Portal Navigation" className="flex items-center gap-1">

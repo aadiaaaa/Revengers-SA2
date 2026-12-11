@@ -77,8 +77,9 @@ import type {
 } from '../types/api';
 
 import { getStoredAccessToken } from './authClient';
+import { API_ROOT } from '../lib/apiBase';
 
-const API_BASE = '/api';
+const API_BASE = API_ROOT;
 
 export class ApiError extends Error {
   status: number;
@@ -172,7 +173,7 @@ export const api = {
         database: 'postgresql',
         postgres_version: '',
         migrations_current: false,
-        detail: 'Unable to reach Ghost Paper 2.0 API server.',
+        detail: 'Unable to reach VAYRON API server.',
       };
     }
   },
@@ -482,7 +483,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  // GHOST SENTINEL Phase 1 — Super Admin Security Console
+  // VAYRON SENTINEL Phase 1 — Super Admin Security Console
   getSentinelOverview: () => request<SentinelOverview>('/sentinel/overview'),
   listSentinelDevices: (centreId?: number) =>
     request<SentinelDevice[]>(`/sentinel/devices${centreId ? `?centre_id=${centreId}` : ''}`),
@@ -538,7 +539,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  // GHOST LOCKDOWN Phase 2 — Paper Versions, Containment & Quarantine
+  // VAYRON LOCKDOWN Phase 2 — Paper Versions, Containment & Quarantine
   getLockdownOverview: () => request<LockdownOverview>('/sentinel/lockdown/overview'),
   listPaperVersions: (params?: {
     centre_id?: number;
@@ -610,7 +611,7 @@ export const api = {
       body: JSON.stringify({ release_reason }),
     }),
 
-  // GHOST REGENERATION Phase 3 — Replacement Generation, Distribution & Activation
+  // VAYRON REGENERATION Phase 3 — Replacement Generation, Distribution & Activation
   getRegenerationOverview: () =>
     request<RegenerationOverview>('/sentinel/regeneration/overview'),
   listRegenerationJobs: (params?: { centre_id?: number; status?: string }) => {
@@ -647,7 +648,7 @@ export const api = {
       body: JSON.stringify({ activation_note: activationNote || null }),
     }),
 
-  // GHOST FORENSICS Phase 4 — Digital Forensics Investigation Workspace
+  // VAYRON FORENSICS Phase 4 — Digital Forensics Investigation Workspace
   getForensicsOverview: () => request<ForensicsOverview>('/forensics/overview'),
   listForensicCases: (params?: { status?: string; severity?: string; search?: string }) => {
     const qs = new URLSearchParams();
@@ -889,7 +890,7 @@ export const api = {
     return (await res.json()) as LeakMatchResult;
   },
 
-  // Stage 3: GHOST PULSE Statistical Anomaly Engine
+  // Stage 3: VAYRON PULSE Statistical Anomaly Engine
   runPulseAnalysis: (examId: number, createAdvisoryIncidents = true) =>
     request<PulseAnalysisRunItem>(`/pulse/exams/${examId}/analyze`, {
       method: 'POST',
@@ -926,7 +927,7 @@ export const api = {
       }
     ),
 
-  // Stage 5: GHOST RADAR Leak Surveillance
+  // Stage 5: VAYRON RADAR Leak Surveillance
   getRadarCapability: () =>
     request<{ ocr_available: boolean; engine: string; note?: string }>('/radar/capability'),
   listRadarSightings: (examId: number) =>

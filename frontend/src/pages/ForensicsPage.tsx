@@ -499,7 +499,7 @@ export function ForensicsPage({ isInvestigatorOnly = false }: { isInvestigatorOn
     <div className="space-y-6">
       <CorbelPageHeader
         eyebrow="Phase 4 Digital Forensics & Evidence-Based Attribution"
-        title="Ghost Forensics — Investigation Workbench"
+        title="VAYRON Forensics — Investigation Workbench"
         description={
           isInvestigatorOnly
             ? 'Assigned forensic cases, tamper-evident evidence custody verification, timeline correlation, and report drafting.'

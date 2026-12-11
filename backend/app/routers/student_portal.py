@@ -668,6 +668,10 @@ def save_student_answers(
     assign, sess, exam, centre = _get_student_assignment(db, ctx, assignment_id=assignment_id)
     info = _resolve_state(db, ctx, assign, sess, exam, centre)
     exam_state: StudentExamState = info["exam_state"]
+    if sess.status == "paused":
+        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail="Examination is paused by the invigilator.")
+    if sess.status in ("completed", "locked"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Examination session has been closed by the invigilator.")
 
     if exam_state in ("SUBMITTED", "EXPIRED"):
         raise HTTPException(
@@ -730,6 +734,10 @@ def submit_student_exam(
     assign, sess, exam, centre = _get_student_assignment(db, ctx, assignment_id=assignment_id)
     info = _resolve_state(db, ctx, assign, sess, exam, centre)
     exam_state: StudentExamState = info["exam_state"]
+    if sess.status == "paused":
+        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail="Examination is paused by the invigilator.")
+    if sess.status in ("completed", "locked"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Examination session has been closed by the invigilator.")
 
     if exam_state in ("SUBMITTED", "EXPIRED"):
         raise HTTPException(
@@ -818,3 +826,161 @@ def get_my_published_result_detail(
         actor_user=ctx.user,
         assignment_id=assignment_id,
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: exam lockdown telemetry & authorized exit
+# ---------------------------------------------------------------------------
+
+_LOCKDOWN_EVENT_TITLES: dict[str, tuple[str, str]] = {
+    "focus_lost": ("Exam window lost focus", "medium"),
+    "minimized": ("Exam window minimized / hidden", "high"),
+    "navigation_blocked": ("Navigation away from exam blocked", "medium"),
+    "close_attempt": ("Attempt to close exam window", "high"),
+    "shortcut_blocked": ("Prohibited keyboard shortcut blocked", "low"),
+    "clipboard_blocked": ("Copy/paste attempt blocked", "low"),
+    "fullscreen_exit": ("Exam left full-screen mode", "medium"),
+    "app_recovered": ("Exam application restarted / recovered", "medium"),
+}
+# Suppress duplicate incidents of the same type for the same assignment within this window.
+_LOCKDOWN_DEDUP_SECONDS = 20
+_last_lockdown_event: dict[tuple[int, str], datetime] = {}
+
+
+class LockdownEventIn(BaseModel):
+    event_type: Literal[
+        "focus_lost",
+        "minimized",
+        "navigation_blocked",
+        "close_attempt",
+        "shortcut_blocked",
+        "clipboard_blocked",
+        "fullscreen_exit",
+        "app_recovered",
+    ]
+    detail: str | None = Field(default=None, max_length=300)
+    client_time: str | None = Field(default=None, max_length=40)
+    duration_ms: int | None = Field(default=None, ge=0)
+
+
+class AuthorizedExitIn(BaseModel):
+    identifier: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=1, max_length=256)
+    reason: str = Field(min_length=4, max_length=300)
+
+
+@router.post("/exam/security-event", status_code=status.HTTP_201_CREATED)
+def report_lockdown_event(
+    payload: LockdownEventIn,
+    assignment_id: int | None = Query(default=None),
+    ctx: AuthContext = Depends(require_student_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Records a client-detected lockdown event as an incident on the student's own session."""
+    from app.models import Incident
+    import secrets as _secrets
+
+    assign, sess, _exam, centre = _get_student_assignment(db, ctx, assignment_id=assignment_id)
+    now = datetime.now(timezone.utc)
+    key = (assign.id, payload.event_type)
+    last = _last_lockdown_event.get(key)
+    if last is not None and (now - last).total_seconds() < _LOCKDOWN_DEDUP_SECONDS:
+        return {"recorded": False, "deduplicated": True}
+    _last_lockdown_event[key] = now
+
+    title, severity = _LOCKDOWN_EVENT_TITLES[payload.event_type]
+    student_name = getattr(ctx.student, "full_name", None) if getattr(ctx, "student", None) else None
+    desc_parts = [
+        f"Candidate {student_name or assign.student_id} (seat {assign.seat_number})",
+        f"event={payload.event_type}",
+        f"server_time={now.isoformat()}",
+    ]
+    if payload.client_time:
+        desc_parts.append(f"client_time={payload.client_time}")
+    if payload.duration_ms is not None:
+        desc_parts.append(f"duration_ms={payload.duration_ms}")
+    if payload.detail:
+        desc_parts.append(f"detail={payload.detail}")
+    inc = Incident(
+        incident_code=f"INC-{_secrets.token_hex(3).upper()}",
+        centre_id=centre.id,
+        session_id=sess.id,
+        student_id=assign.student_id,
+        reported_by_user_id=ctx.user.id if ctx.user else None,
+        severity=severity,
+        category="lockdown_violation",
+        title=f"{title} — seat {assign.seat_number}",
+        description="; ".join(desc_parts),
+        status="open",
+    )
+    db.add(inc)
+    db.flush()
+    record_audit_log(
+        db,
+        action="student_lockdown_event",
+        resource_type="examination_assignment",
+        resource_id=assign.id,
+        actor_user=ctx.user,
+        centre_id=centre.id,
+        outcome="success",
+        details={"event_type": payload.event_type, "incident_code": inc.incident_code},
+    )
+    db.commit()
+    return {"recorded": True, "incident_code": inc.incident_code}
+
+
+@router.post("/exam/authorized-exit")
+def authorize_exam_exit(
+    payload: AuthorizedExitIn,
+    assignment_id: int | None = Query(default=None),
+    ctx: AuthContext = Depends(require_student_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """An invigilator or centre admin of the same centre authorizes leaving exam lockdown on this workstation."""
+    from sqlalchemy import or_
+
+    from app.models import Invigilator, User
+    from app.services.rbac_service import verify_password
+
+    assign, sess, _exam, centre = _get_student_assignment(db, ctx, assignment_id=assignment_id)
+    ident = payload.identifier.strip().lower()
+    officer = db.scalar(select(User).where(or_(User.username == ident, User.email == ident)))
+
+    def _deny(reason: str) -> None:
+        record_audit_log(
+            db,
+            action="exam_lockdown_exit_denied",
+            resource_type="examination_assignment",
+            resource_id=assign.id,
+            actor_user=ctx.user,
+            centre_id=centre.id,
+            outcome="denied",
+            details={"officer": ident, "reason": reason},
+            commit=True,
+        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Authorization rejected.")
+
+    if officer is None or not verify_password(payload.password, officer.password_hash):
+        _deny("invalid_credentials")
+    assert officer is not None
+    if officer.status != "active" or not officer.is_active:
+        _deny("officer_inactive")
+    officer_centre = officer.centre_id
+    if officer.role_code == "INVIGILATOR" and officer_centre is None:
+        inv = db.scalar(select(Invigilator).where(Invigilator.user_id == officer.id))
+        officer_centre = inv.centre_id if inv else None
+    if officer.role_code not in ("INVIGILATOR", "CENTRE_ADMIN") or officer_centre != centre.id:
+        _deny("not_authorized_for_centre")
+
+    record_audit_log(
+        db,
+        action="exam_lockdown_exit_authorized",
+        resource_type="examination_assignment",
+        resource_id=assign.id,
+        actor_user=officer,
+        centre_id=centre.id,
+        outcome="success",
+        details={"student_user": ctx.user.username if ctx.user else None, "session_id": sess.id, "reason": payload.reason},
+        commit=True,
+    )
+    return {"authorized": True, "authorized_by": officer.username, "role": officer.role_code}

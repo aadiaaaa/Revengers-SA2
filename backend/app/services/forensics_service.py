@@ -1,4 +1,4 @@
-"""GHOST FORENSICS Phase 4 — Digital forensics case management, tamper-evident evidence custody, timeline reconstruction, correlation, attribution, and immutable reporting."""
+"""VAYRON FORENSICS Phase 4 — Digital forensics case management, tamper-evident evidence custody, timeline reconstruction, correlation, attribution, and immutable reporting."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ HIGH_RISK_FORENSIC_EVENTS = {
 
 
 class ForensicsError(Exception):
-    """Domain error for Ghost Forensics operations."""
+    """Domain error for VAYRON Forensics operations."""
 
 
 def _utc_now() -> datetime:
@@ -609,7 +609,7 @@ def collect_case_evidence(
             ):
                 collected_count += 1
 
-    # GHOST LOCKDOWN records: ContainmentRequest, ContainmentAction, QuarantineRecord, PaperVersion
+    # VAYRON LOCKDOWN records: ContainmentRequest, ContainmentAction, QuarantineRecord, PaperVersion
     creqs = list(
         db.scalars(
             select(ContainmentRequest).where(
@@ -767,7 +767,7 @@ def collect_case_evidence(
             ):
                 collected_count += 1
 
-    # GHOST REGENERATION jobs + audits
+    # VAYRON REGENERATION jobs + audits
     rjobs = list(
         db.scalars(
             select(RegenerationJob).where(
@@ -1099,7 +1099,7 @@ def maybe_create_auto_forensic_case(
         paper_version=incident.paper_version,
         title=f"Forensic Investigation — {incident.incident_code}: {incident.category.replace('_', ' ')}",
         description=(
-            f"Automated Ghost Forensics investigation initiated via '{trigger_source}'. "
+            f"Automated VAYRON Forensics investigation initiated via '{trigger_source}'. "
             f"Source incident summary: {incident.summary}"
         ),
         severity=sev,
@@ -1968,7 +1968,7 @@ def build_event_correlation(db: Session, *, case: ForensicCase) -> dict[str, Any
                 "source_entity": f"Incident:{inc.incident_code if inc else cr.incident_id}",
                 "target_entity": f"ContainmentRequest:{cr.request_code} (Paper:{cr.paper_id}:v{cr.paper_version})",
                 "why_linked": f"Containment foreign-key link & evidence hashes bound to {cr.request_code}.",
-                "caveat": "Direct operational state link in Ghost Lockdown.",
+                "caveat": "Direct operational state link in VAYRON Lockdown.",
             }
         )
 
@@ -2565,7 +2565,7 @@ def render_forensic_report_pdf(report: dict[str, Any]) -> bytes:
     """Minimal self-contained valid PDF 1.4 generator for finalized/draft Forensic Reports."""
     content = report.get("report_content") or {}
     lines: list[str] = [
-        f"GHOST PAPER 2.0 - FORENSIC REPORT ({report.get('report_code', '')})",
+        f"VAYRON - FORENSIC REPORT ({report.get('report_code', '')})",
         f"Version: v{report.get('version_number', 1)} | Status: {report.get('review_status', '')}",
         f"Integrity Hash (SHA-256): {report.get('integrity_hash', '')}",
         f"Author: {report.get('author_username', '')} | Approved By: {report.get('approved_by_username') or 'Pending'}",

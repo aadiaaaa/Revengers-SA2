@@ -1248,3 +1248,110 @@ def initiate_centre_unlock_cosign(
         pin_or_password=payload.pin_or_password,
         ttl_seconds=payload.ttl_seconds,
     )
+
+
+class EmergencyLockIn(BaseModel):
+    reason: str = Field(min_length=8, max_length=300)
+
+
+@router.get("/readiness")
+def centre_exam_readiness(
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Per-session readiness checklist plus examination history for the admin's own centre."""
+    centre = _assert_own_centre(db, ctx, None)
+    sessions = list(
+        db.scalars(
+            select(ExamSession).where(ExamSession.centre_id == centre.id).order_by(ExamSession.scheduled_start.desc())
+        ).all()
+    )
+    active_devices = int(
+        db.scalar(select(func.count(CentreDevice.id)).where(CentreDevice.centre_id == centre.id)) or 0
+    )
+    active: list[dict[str, Any]] = []
+    history: list[dict[str, Any]] = []
+    for s in sessions:
+        assignments = list(
+            db.scalars(select(ExaminationAssignment).where(ExaminationAssignment.session_id == s.id)).all()
+        )
+        paper = db.get(Paper, s.paper_id) if s.paper_id is not None else None
+        if paper is None:
+            paper = db.scalar(
+                select(Paper)
+                .where(Paper.exam_id == s.exam_id, Paper.centre_id == s.centre_id)
+                .order_by(Paper.id.desc())
+                .limit(1)
+            )
+        sub: dict[str, int] = {}
+        for a in assignments:
+            sub[a.submission_status] = sub.get(a.submission_status, 0) + 1
+        open_incidents = int(
+            db.scalar(
+                select(func.count(Incident.id)).where(Incident.session_id == s.id, Incident.status != "resolved")
+            )
+            or 0
+        )
+        checks = {
+            "invigilator_assigned": s.invigilator_id is not None,
+            "candidates_assigned": len(assignments) > 0,
+            "paper_assigned": paper is not None,
+            "paper_authorized": bool(paper and paper.lifecycle_status in ("AUTHORIZED", "RELEASED")),
+            "centre_not_quarantined": not bool(getattr(centre, "quarantined", False)),
+            "devices_registered": active_devices > 0,
+        }
+        row = {
+            "id": s.id,
+            "session_code": s.session_code,
+            "title": s.title,
+            "room_code": s.room_code,
+            "status": s.status,
+            "scheduled_start": s.scheduled_start.isoformat(),
+            "scheduled_end": s.scheduled_end.isoformat(),
+            "paper_code": paper.paper_code if paper else None,
+            "paper_lifecycle_status": paper.lifecycle_status if paper else "UNASSIGNED",
+            "candidates": len(assignments),
+            "present": sum(1 for a in assignments if a.attendance_status == "present"),
+            "submissions": sub,
+            "open_incidents": open_incidents,
+            "checks": checks,
+            "ready": all(checks.values()),
+        }
+        (history if s.status in ("completed", "locked") else active).append(row)
+    return {
+        "centre_id": centre.id,
+        "centre_code": centre.code if hasattr(centre, "code") else None,
+        "registered_devices": active_devices,
+        "active_sessions": active,
+        "history": history,
+    }
+
+
+@router.post("/sessions/{session_id}/emergency-lock")
+def emergency_lock_session(
+    session_id: int,
+    payload: EmergencyLockIn,
+    ctx: AuthContext = Depends(require_centre_admin_ctx),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Emergency stop: locks a session in the admin's own centre (students cannot save/submit)."""
+    centre = _assert_own_centre(db, ctx, None)
+    sess = db.get(ExamSession, session_id)
+    if sess is None or sess.centre_id != centre.id:
+        raise HTTPException(status_code=404, detail="Session not found in your centre.")
+    if sess.status in ("completed", "locked"):
+        raise HTTPException(status_code=409, detail=f"Session is already {sess.status}.")
+    previous = sess.status
+    sess.status = "locked"
+    record_audit_log(
+        db,
+        action="centre_session_emergency_lock",
+        resource_type="exam_session",
+        resource_id=sess.id,
+        actor_user=ctx.user,
+        centre_id=centre.id,
+        outcome="success",
+        details={"from": previous, "reason": payload.reason},
+    )
+    db.commit()
+    return {"session_id": sess.id, "status": sess.status, "previous_status": previous}

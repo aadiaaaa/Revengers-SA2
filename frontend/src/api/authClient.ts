@@ -1,3 +1,4 @@
+import { API_ROOT } from '../lib/apiBase';
 import type {
   AdminUserRow,
   AuthenticatedUser,
@@ -61,7 +62,7 @@ async function portalFetch<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`/api${path}`, { ...init, headers });
+  const res = await fetch(`${API_ROOT}${path}`, { ...init, headers });
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {
@@ -74,6 +75,7 @@ async function portalFetch<T>(
     }
     if (res.status === 401 && path !== '/auth/login') {
       clearStoredAuthSession();
+      window.dispatchEvent(new CustomEvent('ghostpaper:session-expired'));
     }
     throw new Error(detail);
   }
@@ -259,7 +261,39 @@ export const setterApi = {
     }),
 };
 
+export interface CentreReadinessSession {
+  id: number;
+  session_code: string;
+  title: string;
+  room_code: string;
+  status: string;
+  scheduled_start: string;
+  scheduled_end: string;
+  paper_code: string | null;
+  paper_lifecycle_status: string;
+  candidates: number;
+  present: number;
+  submissions: Record<string, number>;
+  open_incidents: number;
+  checks: Record<string, boolean>;
+  ready: boolean;
+}
+
+export interface CentreReadiness {
+  centre_id: number;
+  centre_code: string | null;
+  registered_devices: number;
+  active_sessions: CentreReadinessSession[];
+  history: CentreReadinessSession[];
+}
+
 export const centreApi = {
+  getReadiness: () => portalFetch<CentreReadiness>('/centre/readiness'),
+  emergencyLockSession: (sessionId: number, reason: string) =>
+    portalFetch<{ session_id: number; status: string }>(`/centre/sessions/${sessionId}/emergency-lock`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
   getOverview: () => portalFetch<CentreOverview>('/centre/overview'),
   listPapers: () => portalFetch<CentrePaperFeedItem[]>('/centre/papers'),
   listInvigilators: () =>
@@ -465,7 +499,34 @@ export const centreApi = {
     }),
 };
 
+export interface InvigilatorTimelineEvent {
+  kind: 'audit' | 'incident';
+  at: string | null;
+  action: string;
+  actor: string | null;
+  actor_role: string;
+  outcome: string;
+  details: Record<string, unknown>;
+}
+
+export interface InvigilatorSubmissionSummary {
+  session_id: number;
+  session_status: string;
+  total_candidates: number;
+  present: number;
+  by_submission_status: Record<string, number>;
+}
+
 export const invigilatorApi = {
+  controlSession: (sessionId: number, action: 'start' | 'pause' | 'resume' | 'end', reason?: string) =>
+    portalFetch<{ session_id: number; status: string; previous_status: string }>(
+      `/invigilator/sessions/${sessionId}/control`,
+      { method: 'POST', body: JSON.stringify({ action, reason: reason || null }) },
+    ),
+  getSubmissions: (sessionId: number) =>
+    portalFetch<InvigilatorSubmissionSummary>(`/invigilator/sessions/${sessionId}/submissions`),
+  getTimeline: (sessionId: number) =>
+    portalFetch<InvigilatorTimelineEvent[]>(`/invigilator/sessions/${sessionId}/timeline`),
   getOverview: () => portalFetch<InvigilatorOverview>('/invigilator/overview'),
   listSessions: () =>
     portalFetch<
@@ -534,7 +595,32 @@ export const invigilatorApi = {
     }),
 };
 
+export type LockdownEventType =
+  | 'focus_lost'
+  | 'minimized'
+  | 'navigation_blocked'
+  | 'close_attempt'
+  | 'shortcut_blocked'
+  | 'clipboard_blocked'
+  | 'fullscreen_exit'
+  | 'app_recovered';
+
 export const studentApi = {
+  reportSecurityEvent: (body: {
+    event_type: LockdownEventType;
+    detail?: string;
+    client_time?: string;
+    duration_ms?: number;
+  }) =>
+    portalFetch<{ recorded: boolean; incident_code?: string }>('/student/exam/security-event', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  authorizeExit: (body: { identifier: string; password: string; reason: string }) =>
+    portalFetch<{ authorized: boolean; authorized_by: string; role: string }>('/student/exam/authorized-exit', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   getOverview: () => portalFetch<StudentOverview>('/student/overview'),
   startExam: () =>
     portalFetch<{

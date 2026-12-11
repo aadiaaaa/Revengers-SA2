@@ -204,7 +204,7 @@ def verify_offline_forensic_bundle_path(path: str) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Verify a Ghost Paper 2.0 offline forensic bundle ZIP.")
+    parser = argparse.ArgumentParser(description="Verify a VAYRON offline forensic bundle ZIP.")
     parser.add_argument("bundle_zip", help="Path to exported forensic bundle .zip")
     args = parser.parse_args(argv)
     res = verify_offline_forensic_bundle_path(args.bundle_zip)

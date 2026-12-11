@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ClipboardList, LayoutDashboard, ShieldAlert, UserCheck } from 'lucide-react';
+import { AlertTriangle, ClipboardList, LayoutDashboard, PlayCircle, ShieldAlert, UserCheck } from 'lucide-react';
+import { InvigilatorExamControl } from './InvigilatorExamControl';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { invigilatorApi } from '../../api/authClient';
 import { AccountProfileView } from '../../components/AccountProfileView';
@@ -37,6 +38,7 @@ interface InvigilatorPortalAppProps {
 
 const INVIG_NAV = [
   { to: '/invigilator/overview', label: 'Proctor Overview', icon: LayoutDashboard },
+  { to: '/invigilator/control', label: 'Exam Control', icon: PlayCircle },
   { to: '/invigilator/sessions', label: 'Assigned Sessions', icon: ClipboardList },
   { to: '/invigilator/attendance', label: 'Candidate Roster', icon: ClipboardList },
   { to: '/invigilator/incidents', label: 'Incidents & Alerts', icon: AlertTriangle },
@@ -293,6 +295,10 @@ export function InvigilatorPortalApp({
           }
         />
 
+        <Route
+          path="control"
+          element={<InvigilatorExamControl sessions={sessions} students={students} onChanged={loadAll} />}
+        />
         <Route
           path="sessions"
           element={

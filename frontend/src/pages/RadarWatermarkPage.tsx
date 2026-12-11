@@ -133,7 +133,7 @@ export function RadarWatermarkPage() {
   return (
     <div className="space-y-6">
       <CorbelPageHeader
-        eyebrow="Stages 5 & 6 · GHOST RADAR & Screen Watermark"
+        eyebrow="Stages 5 & 6 · VAYRON RADAR & Screen Watermark"
         title="Leak Surveillance & Forensic Screenshot Attribution"
         description="Modular external sighting ingestion with SHA-256 deduplication, Exposure Ledger escalation, and HMAC-verified spatial ECC screen watermark decoding."
         actions={
@@ -275,7 +275,7 @@ export function RadarWatermarkPage() {
 
       <section className="gp-card overflow-hidden">
         <div className="border-b border-border px-5 py-3 text-sm font-semibold text-foreground">
-          GHOST RADAR Sightings Queue ({sightings.length})
+          VAYRON RADAR Sightings Queue ({sightings.length})
         </div>
         <Table className="text-xs">
           <TableHeader>

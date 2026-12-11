@@ -112,7 +112,7 @@ def _write_credentials_file(
 
     ordered_ids = sorted(records.keys())
     lines = [
-        "# GHOST PAPER 2.0 — LOCAL DEVELOPMENT TRUSTEE CREDENTIALS",
+        "# VAYRON — LOCAL DEVELOPMENT TRUSTEE CREDENTIALS",
         "# WARNING: Development-only file. Never commit to Git or use in production.",
         f"# Last Updated (UTC): {datetime.now(timezone.utc).isoformat()}",
         "",

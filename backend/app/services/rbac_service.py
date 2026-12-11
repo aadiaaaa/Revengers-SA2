@@ -47,7 +47,7 @@ ROLE_DEFINITIONS: list[tuple[str, str, str, str]] = [
     ("CENTRE_ADMIN", "Centre Administrator", "Manage a single assigned centre's staff, candidates, server, and packages.", "/centre"),
     ("INVIGILATOR", "Room Invigilator", "Monitor assigned exam rooms, record attendance, and flag incidents.", "/invigilator"),
     ("STUDENT", "Examination Candidate", "Access assigned examination session, save responses, and submit.", "/student"),
-    ("INVESTIGATOR", "Forensic Investigator", "Inspect assigned Ghost Forensics cases, verify evidence chains, and draft findings.", "/forensics"),
+    ("INVESTIGATOR", "Forensic Investigator", "Inspect assigned VAYRON Forensics cases, verify evidence chains, and draft findings.", "/forensics"),
 ]
 
 PERMISSION_DEFINITIONS: list[tuple[str, str, str, str, str]] = [
@@ -82,7 +82,7 @@ PERMISSION_DEFINITIONS: list[tuple[str, str, str, str, str]] = [
     ("student.exam.submit", "Save & Submit Exam", "student", "write", "Auto-save responses and submit examination"),
     ("student.results.read", "Read Own Published Results", "student", "read", "View own published examination results and performance breakdown"),
     ("results.manage", "Manage Results & Publication", "results", "write", "Evaluate candidate responses, inspect reports, and publish exam results"),
-    ("sentinel.manage", "Manage Ghost Sentinel Security", "sentinel", "write", "Monitor all centres/devices, investigate security incidents, and manage escalations"),
+    ("sentinel.manage", "Manage VAYRON Sentinel Security", "sentinel", "write", "Monitor all centres/devices, investigate security incidents, and manage escalations"),
     ("forensics.investigate", "Conduct Forensic Investigations", "forensics", "write", "Inspect assigned forensic cases, collect/verify evidence, annotate, draft findings and reports"),
     ("forensics.admin", "Govern Forensic Investigations", "forensics", "admin", "Create/assign forensic cases, review findings, finalize reports, and close cases"),
     ("centre.sentinel.read", "Read Centre Sentinel Status", "centre_sentinel", "read", "View own centre security events, agent health, and alerts"),
@@ -759,7 +759,7 @@ def seed_dev_rbac_accounts(db: Session) -> dict[str, Any] | None:
                     )
                 )
 
-    # 7. Dedicated Forensic Investigator account (Phase 4 GHOST FORENSICS)
+    # 7. Dedicated Forensic Investigator account (Phase 4 VAYRON FORENSICS)
     invst_pw = _resolve_dev_demo_password("INVESTIGATOR")
     _ensure_user_row(
         db,
@@ -779,7 +779,7 @@ def seed_dev_rbac_accounts(db: Session) -> dict[str, Any] | None:
     _restrict_file_permissions(secrets_dir)
     acct_file = secrets_dir / "dev_portal_accounts.txt"
     lines = [
-        "# GHOST PAPER 2.0 — DEVELOPMENT PORTAL DEMO CREDENTIALS",
+        "# VAYRON — DEVELOPMENT PORTAL DEMO CREDENTIALS",
         "# WARNING: Local development ONLY. Ignored by Git and disabled in production.",
         "",
     ]

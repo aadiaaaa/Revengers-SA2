@@ -37,6 +37,8 @@ import { TopicsPage } from './pages/TopicsPage';
 import { TrusteePortalApp } from './pages/trustee/TrusteePortalApp';
 import { WhistleblowerPage } from './pages/WhistleblowerPage';
 import { ThemeProvider } from './components/ui/theme-toggle';
+import { ServerConnectionBadge } from './components/ServerConnection';
+import { NEEDS_SERVER_SETUP } from './lib/apiBase';
 import type { DashboardOverview, DatabaseHealthState } from './types/api';
 import type { AuthSessionState } from './types/rbac';
 
@@ -50,6 +52,13 @@ function AppRoutes() {
   const [error, setError] = useState<string | null>(null);
   const [dbState, setDbState] = useState<DatabaseHealthState>('starting');
   const [dbDetail, setDbDetail] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Expired/revoked session (401 from a portal API) returns the user to the login screen.
+    const onExpired = () => setAuthSession(null);
+    window.addEventListener('ghostpaper:session-expired', onExpired);
+    return () => window.removeEventListener('ghostpaper:session-expired', onExpired);
+  }, []);
 
   const handleLogout = useCallback(async () => {
     const tok = authSession?.accessToken;
@@ -323,8 +332,9 @@ export function App() {
     <ThemeProvider>
       <MotionConfig reducedMotion="user">
         <BrowserRouter>
-          <AppRoutes />
+          {!NEEDS_SERVER_SETUP && <AppRoutes />}
         </BrowserRouter>
+        <ServerConnectionBadge />
       </MotionConfig>
     </ThemeProvider>
   );

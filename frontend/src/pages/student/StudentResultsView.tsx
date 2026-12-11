@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { VayronMark } from '../../components/VayronLogo';
 import { Award, CheckCircle2, Clock, FileText, Lock, LogOut } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { studentApi } from '../../api/authClient';
@@ -104,9 +105,9 @@ export function StudentResultsView({
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between px-6">
           <div className="flex items-center gap-6">
             <div className="flex items-center gap-2.5">
-              <span className="h-2 w-2 rounded-full bg-primary" aria-hidden="true" />
+              <VayronMark className="h-6 w-6" />
               <span className="text-sm font-semibold tracking-tight text-foreground">
-                Ghost Paper 2.0
+                VAYRON
               </span>
             </div>
             <nav aria-label="Student Portal Navigation" className="flex items-center gap-1">

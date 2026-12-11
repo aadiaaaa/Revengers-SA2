@@ -981,7 +981,7 @@ class ExamSession(Base):
     __tablename__ = "exam_sessions"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('scheduled', 'live', 'completed', 'locked')",
+            "status IN ('scheduled', 'live', 'paused', 'completed', 'locked')",
             name="ck_exam_sessions_status",
         ),
         Index("ix_exam_sessions_centre_exam", "centre_id", "exam_id"),
@@ -2446,3 +2446,36 @@ class WhistleblowerReport(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
+
+
+# ---------------------------------------------------------------------------
+# Stage 10: Isolated Resilience Chaos Drills (Strictly SIMULATED)
+# ---------------------------------------------------------------------------
+class ChaosDrillRun(Base):
+    __tablename__ = "chaos_drill_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "scenario_type IN ('compromise_to_recovery', 'offline_sms_surge', 'watermark_attribution', 'duress_lockdown_drill')",
+            name="ck_chaos_drill_scenario",
+        ),
+        CheckConstraint("status IN ('completed', 'failed')", name="ck_chaos_drill_status"),
+        Index("ix_chaos_drill_created", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    drill_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    scenario_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    is_simulated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="completed")
+    exam_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("exams.id", ondelete="SET NULL"), nullable=True
+    )
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    results_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    detection_latency_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    containment_latency_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    recovery_latency_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    total_ttr_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    score_pct: Mapped[float] = mapped_column(Float, nullable=False, default=100.0)
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False, default="superadmin")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
