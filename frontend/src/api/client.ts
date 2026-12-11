@@ -77,6 +77,7 @@ import type {
 } from '../types/api';
 
 import { getStoredAccessToken } from './authClient';
+import type { OperationsMonitor } from '../types/operations';
 import { API_ROOT } from '../lib/apiBase';
 
 const API_BASE = API_ROOT;
@@ -133,6 +134,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  operationsMonitor: () => request<OperationsMonitor>('/admin/operations/monitor'),
   health: async (): Promise<HealthStatus> => {
     try {
       const res = await fetch(`${API_BASE}/health`);

@@ -278,6 +278,7 @@ class ExamRecordIn(BaseModel):
 
 class ExamSyncIn(BaseModel):
     sync_batch_id: str = Field(min_length=4, max_length=64)
+    pending_before: int | None = Field(default=None, ge=0)
     records: list[ExamRecordIn] = Field(max_length=500)
 
 
@@ -388,6 +389,25 @@ def sync_offline_exam_records(
         results.append({"uid": rec.uid, "status": "accepted", "note": note})
         counts["accepted"] += 1
 
+    # Batch summary for the Operations Monitor (last sync result per device).
+    reasons: dict[str, int] = {}
+    for r in results:
+        if r["status"] == "rejected":
+            reasons[r.get("reason", "unknown")] = reasons.get(r.get("reason", "unknown"), 0) + 1
+    device.last_sync_at = datetime.now(timezone.utc)
+    record_audit_log(
+        db,
+        action="offline_sync_batch",
+        resource_type="security_device",
+        resource_id=device.device_uid,
+        actor_username=f"centre-node:{device.device_uid[:8]}",
+        actor_role="CENTRE_NODE",
+        centre_id=device.centre_id,
+        outcome="success" if counts["rejected"] == 0 else "error",
+        details={**counts, "batch": payload.sync_batch_id, "pending_before": payload.pending_before,
+                 "rejected_reasons": reasons},
+    )
+    db.commit()
     return {
         "sync_batch_id": payload.sync_batch_id,
         "accepted_count": counts["accepted"],

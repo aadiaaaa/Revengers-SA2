@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 
 from app.centre_node.exam_server import DESKTOP_ORIGINS
 
-ALLOWED_PREFIXES = ("/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/student/")
+ALLOWED_PREFIXES = ("/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/auth/heartbeat", "/api/student/")
 HOP_HEADERS = {"host", "content-length", "connection", "keep-alive", "transfer-encoding", "upgrade", "origin"}
 
 

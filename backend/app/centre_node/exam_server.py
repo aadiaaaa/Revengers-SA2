@@ -175,6 +175,11 @@ def create_app(store: NodeStore) -> FastAPI:
         return {"access_token": tok, "token_type": "bearer", "expires_at": exp.isoformat(),
                 "portal_prefix": "/student", "role_code": "STUDENT", "user": user_out(u)}
 
+    @app.post("/api/auth/heartbeat")
+    def heartbeat(user=Depends(current_user)):
+        # Offline node: telemetry stays local; nothing is forwarded while disconnected.
+        return {"ok": True, "offline_centre": True}
+
     @app.get("/api/auth/me")
     def me(user=Depends(current_user)):
         return user_out(user)

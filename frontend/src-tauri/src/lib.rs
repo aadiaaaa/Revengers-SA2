@@ -54,6 +54,14 @@ fn exam_lockdown_exit(window: WebviewWindow, state: tauri::State<'_, ExamLockdow
   Ok(false)
 }
 
+/// Machine name for the Operations Monitor (no other system information is read).
+#[tauri::command]
+fn client_hostname() -> String {
+  std::env::var("COMPUTERNAME")
+    .or_else(|_| std::env::var("HOSTNAME"))
+    .unwrap_or_else(|_| "unknown".into())
+}
+
 #[tauri::command]
 fn exam_lockdown_status(state: tauri::State<'_, ExamLockdown>) -> bool {
   state.active.load(Ordering::SeqCst)
@@ -66,7 +74,8 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       exam_lockdown_enter,
       exam_lockdown_exit,
-      exam_lockdown_status
+      exam_lockdown_status,
+      client_hostname
     ])
     .on_window_event(|window, event| {
       let locked = window.state::<ExamLockdown>().active.load(Ordering::SeqCst);

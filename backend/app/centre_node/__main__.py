@@ -240,12 +240,14 @@ def sync_node(store, server: str, *, device_code: str = "OFFLINE-NODE", client=N
     if not ok:
         raise RuntimeError(f"Local record chain failed verification: {err}. Not syncing.")
     total = {"accepted": 0, "duplicate": 0, "rejected": 0}
+    pending_before = store.record_counts().get("pending", 0)
     while True:
         batch = store.pending_records(200)
         if not batch:
             break
         r = _signed_post(store, server, "/api/sentinel/agent/exam-sync",
-                         {"sync_batch_id": f"OFF-{uuid.uuid4().hex[:12].upper()}", "records": batch}, client=client)
+                         {"sync_batch_id": f"OFF-{uuid.uuid4().hex[:12].upper()}", "records": batch,
+                          "pending_before": pending_before}, client=client)
         if r.status_code != 200:
             raise RuntimeError(f"Sync failed ({r.status_code}): {r.text}")
         d = r.json()
@@ -266,6 +268,7 @@ def sync_node(store, server: str, *, device_code: str = "OFFLINE-NODE", client=N
         agent = SentinelAgentService(server_url=server, centre_id=int(centre.get("id", 0)),
                                      device_uid=store.get("device_uid") or "", device_code=device_code,
                                      watch_paths=[], state_dir=store.agent_dir)
+        agent.send_heartbeat()  # marks the node as reconnected (live) on the central monitor
         sentinel = agent.sync_pending_events()
         agent.close()
     except LookupError:

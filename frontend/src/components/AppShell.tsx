@@ -59,6 +59,7 @@ const NAV_GROUPS = [
       { to: '/admin', label: 'Overview', icon: Activity },
       { to: '/admin/users', label: 'Users & Roles', icon: Users },
       { to: '/admin/security', label: 'Security & Audit', icon: ShieldAlert },
+      { to: '/admin/operations', label: 'Operations Monitor', icon: Activity },
     ],
   },
   {
@@ -201,6 +202,12 @@ const TOP_NAV_ITEMS: DropdownNavItem[] = [
             description: 'Evaluation, publication & candidate reports',
             icon: FileBarChart2,
             to: '/admin/results',
+          },
+          {
+            label: 'Operations Monitor',
+            description: 'Live devices, logins, exam sessions & offline centres',
+            icon: Activity,
+            to: '/admin/operations',
           },
           {
             label: 'VAYRON Sentinel',

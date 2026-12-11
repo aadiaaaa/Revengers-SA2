@@ -36,6 +36,8 @@ import { StudentPortalApp } from './pages/student/StudentPortalApp';
 import { TopicsPage } from './pages/TopicsPage';
 import { TrusteePortalApp } from './pages/trustee/TrusteePortalApp';
 import { WhistleblowerPage } from './pages/WhistleblowerPage';
+import { OperationsMonitorPage } from './pages/OperationsMonitorPage';
+import { useClientHeartbeat } from './lib/clientHeartbeat';
 import { ThemeProvider } from './components/ui/theme-toggle';
 import { ServerConnectionBadge } from './components/ServerConnection';
 import { NEEDS_SERVER_SETUP } from './lib/apiBase';
@@ -140,6 +142,7 @@ function AppRoutes() {
   }, [dbState, refreshHealthAndOverview]);
 
   const role = authSession?.user.role_code ?? null;
+  useClientHeartbeat(Boolean(authSession));
   const homePortal = authSession?.user.portal_prefix ?? '/login';
 
   return (
@@ -190,6 +193,7 @@ function AppRoutes() {
                 />
                 <Route path="users" element={<AdminUsersPage />} />
                 <Route path="security" element={<AdminSecurityPage />} />
+                <Route path="operations" element={<OperationsMonitorPage />} />
                 <Route path="questions" element={<QuestionsPage onBankMutated={refreshHealthAndOverview} />} />
                 <Route path="topics" element={<TopicsPage onBankMutated={refreshHealthAndOverview} />} />
                 <Route path="setters" element={<SettersPage onBankMutated={refreshHealthAndOverview} />} />

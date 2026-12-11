@@ -43,6 +43,7 @@ from app.routers import (
     setters,
     student_portal,
     offline_centre,
+    operations_monitor,
     topics,
     traceability,
     trustee,
@@ -133,6 +134,8 @@ app.include_router(centre_portal.router)
 app.include_router(invigilator_portal.router)
 app.include_router(student_portal.router)
 app.include_router(offline_centre.router)
+app.include_router(operations_monitor.router)
+app.include_router(operations_monitor.heartbeat_router)
 app.include_router(trustee.router)
 
 
